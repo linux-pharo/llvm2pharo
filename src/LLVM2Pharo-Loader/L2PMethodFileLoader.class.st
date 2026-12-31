@@ -8,6 +8,8 @@ I need no compiler, no FFI and no LLVM, only L2PMachine, so I run in a minimal P
 
 When a file cannot be loaded I signal L2PMethodFileError and say why: it is not a method file, it was written in a newer version of the format, it ends too early (in which section), its checksum does not match, it has a section I do not know, a method in it cannot be a method (which one), or the class above the program does not understand a selector the program needs (which ones, and what each stands for).
 
+acceptMissingSelectors: true loads a program although the class above it lacks some of what it needs, for looking at a program that is not going to run; missingSelectors then lists them.
+
 A file may hold code for several instruction sets. I install the portable code, and over it the code for every other set named in instructionSets, which is empty unless someone who knows the VM fills it.
 "
 Class {
@@ -29,7 +31,9 @@ Class {
 		'signaturesByName',
 		'methods',
 		'information',
-		'skippedInstructionSets'
+		'skippedInstructionSets',
+		'acceptMissingSelectors',
+		'missingSelectors'
 	],
 	#category : 'LLVM2Pharo-Loader',
 	#package : 'LLVM2Pharo-Loader'
@@ -61,6 +65,14 @@ L2PMethodFileLoader class >> loadFile: aPath superclass: aClass [
 	^ self new
 		  superclass: aClass;
 		  loadFile: aPath
+]
+
+{ #category : 'accessing' }
+L2PMethodFileLoader >> acceptMissingSelectors: aBoolean [
+	"Whether to load a program whose class above lacks selectors it needs. Such a program
+	fails when it gets to one of them."
+
+	acceptMissingSelectors := aBoolean
 ]
 
 { #category : 'building' }
@@ -173,7 +185,8 @@ L2PMethodFileLoader >> checkRequiredSelectorsOf: aMachineClass [
 
 	| missing |
 	missing := requiredSelectors keys asSortedCollection reject: [ :each | aMachineClass canUnderstand: each ].
-	missing ifEmpty: [ ^ self ].
+	missingSelectors := missing asArray.
+	(missing isEmpty or: [ acceptMissingSelectors ]) ifTrue: [ ^ self ].
 	self fail: (String streamContents: [ :stream |
 			 stream
 				 nextPutAll: 'the class above the program, ';
@@ -186,6 +199,13 @@ L2PMethodFileLoader >> checkRequiredSelectorsOf: aMachineClass [
 					 nextPutAll: ' (';
 					 nextPutAll: (requiredSelectors at: each);
 					 nextPutAll: ')' ] ])
+]
+
+{ #category : 'accessing' }
+L2PMethodFileLoader >> descriptionOfRequired: aSelector [
+	"What a selector the program needs from the class above it stands for."
+
+	^ requiredSelectors at: aSelector
 ]
 
 { #category : 'private' }
@@ -221,7 +241,9 @@ L2PMethodFileLoader >> initialize [
 	signaturesByName := Dictionary new.
 	methods := Dictionary new.
 	information := Dictionary new.
-	skippedInstructionSets := OrderedCollection new
+	skippedInstructionSets := OrderedCollection new.
+	acceptMissingSelectors := false.
+	missingSelectors := #(  )
 ]
 
 { #category : 'accessing' }
@@ -252,6 +274,13 @@ L2PMethodFileLoader >> loadFile: aPath [
 	file := aPath asFileReference.
 	file exists ifFalse: [ ^ self fail: 'there is no file ' , file fullName ].
 	^ self loadBytes: (file binaryReadStreamDo: [ :stream | stream upToEnd ])
+]
+
+{ #category : 'accessing' }
+L2PMethodFileLoader >> missingSelectors [
+	"After loading: the selectors the program needs and the class above it does not understand."
+
+	^ missingSelectors
 ]
 
 { #category : 'reading' }

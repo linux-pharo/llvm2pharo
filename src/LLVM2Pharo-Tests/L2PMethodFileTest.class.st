@@ -127,6 +127,25 @@ L2PMethodFileTest >> testLoadedClassHoldsWhatTheOriginalHolds [
 ]
 
 { #category : 'tests' }
+L2PMethodFileTest >> testLoadsWithoutWhatTheClassAboveLacksWhenAskedTo [
+
+	| content loader loaded |
+	content := (WriteStream on: ByteArray new)
+		           nextPut: 1;
+		           nextPut: 9;
+		           nextPutAll: 'host_fly:' asByteArray;
+		           nextPut: 8;
+		           nextPutAll: 'llvm.fly' asByteArray;
+		           contents.
+	loader := L2PMethodFileLoader new.
+	loader acceptMissingSelectors: true.
+	loaded := loader loadBytes: (self bytesWithSection: 'NEED' content: content).
+	self assert: loader missingSelectors equals: #( #host_fly: ).
+	self assert: (loader descriptionOfRequired: #host_fly:) equals: 'llvm.fly'.
+	self assert: (loaded new call: 'op_add' withArguments: #( 3 4 )) equals: 7
+]
+
+{ #category : 'tests' }
 L2PMethodFileTest >> testNamesASectionItDoesNotKnow [
 
 	self assertLoading: (self bytesWithSection: 'XTRA' content: #[ 1 2 3 ]) failsMentioning: 'XTRA'

@@ -4,8 +4,9 @@
 #   scripts/method-file-image.sh PROGRAM.lpmf OUT.image
 # Then:  $PHARO_VM --headless OUT.image --no-default-preferences eval "(Smalltalk at: #L2PProgram) new ..."
 # The minimal image is build/minimal-image/Pharo.image (scripts/get-minimal-image.sh), or
-# the one named by PHARO_MINIMAL_IMAGE. LLVM2PHARO_PRELOAD, LLVM2PHARO_SUPERCLASS and
-# LLVM2PHARO_GLOBAL are explained at the top of scripts/method-file-image.st.
+# the one named by PHARO_MINIMAL_IMAGE. LLVM2PHARO_PRELOAD, LLVM2PHARO_SUPERCLASS,
+# LLVM2PHARO_GLOBAL and LLVM2PHARO_LENIENT are explained at the top of
+# scripts/method-file-image.st.
 set -eu
 . "$(dirname "$0")/env.sh"
 . "$ROOT/scripts/minimal.sh"
@@ -23,5 +24,6 @@ for sources in "$(dirname "$minimal")"/*.sources; do
 done
 run_with_settings "$out" "--save --quit" "$ROOT/scripts/method-file-image.st" \
 	"ROOT=$ROOT" "METHOD_FILE=$(realpath "$1")" \
-	"PRELOAD=${LLVM2PHARO_PRELOAD:-}" "SUPERCLASS=${LLVM2PHARO_SUPERCLASS:-}" "GLOBAL=${LLVM2PHARO_GLOBAL:-}"
+	"PRELOAD=${LLVM2PHARO_PRELOAD:-}" "SUPERCLASS=${LLVM2PHARO_SUPERCLASS:-}" "GLOBAL=${LLVM2PHARO_GLOBAL:-}" \
+	"LENIENT=${LLVM2PHARO_LENIENT:-}"
 echo "image       $(stat -c %s "$out") bytes"
