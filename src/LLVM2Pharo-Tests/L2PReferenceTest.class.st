@@ -127,6 +127,13 @@ L2PReferenceTest >> testMultiply64 [
 ]
 
 { #category : 'tests' }
+L2PReferenceTest >> testFunnelShiftsToTheRight [
+	"Rotations to the right and a shift across two words: llvm.fshr on 32 and 64 bits."
+
+	self assertSameAsReference: 'funnels' in: 'control'
+]
+
+{ #category : 'tests' }
 L2PReferenceTest >> testOneHundredTwentyEightBitsAndReversedBits [
 
 	self assertSameAsReference: 'rare' in: 'control'
@@ -166,4 +173,12 @@ L2PReferenceTest >> testSwitchAndSignedArithmetic [
 L2PReferenceTest >> testVariableArguments [
 
 	self assertSameAsReference: 'variadic' in: 'control'
+]
+
+{ #category : 'tests' }
+L2PReferenceTest >> testVariableLengthArrays [
+	"Arrays whose length is known only when the function runs, two of them in a scope that
+	gives its space back on every round of a loop (llvm.stacksave, llvm.stackrestore)."
+
+	self assertSameAsReference: 'variable_arrays' in: 'control'
 ]

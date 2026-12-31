@@ -28,9 +28,9 @@ as it happens, including what does not work yet and what was tried and dropped.
   kernel's `lib/` needed, and nothing more: `add sub mul udiv sdiv urem and
   or xor shl lshr ashr`, `sdiv srem`, `icmp`, `zext sext trunc ptrtoint
   inttoptr freeze`, `select`, `phi`, `br`, `switch`, `ret`, `load store
-  getelementptr alloca`, `extractvalue`, direct, indirect and variadic `call`,
+  getelementptr alloca` (of a size known only at run time too), `extractvalue`, direct, indirect and variadic `call`,
   the intrinsics `llvm.lifetime.*`, `va_start va_end va_copy ptrmask smin smax
-  umin umax abs bswap fshl ctlz cttz ctpop usub.sat uadd.sat ucmp scmp
+  umin umax abs bswap fshl fshr stacksave stackrestore ctlz cttz ctpop usub.sat uadd.sat ucmp scmp
   memcpy memmove memset`, the checked additions, subtractions and
   multiplications, `fence atomicrmw cmpxchg` (one CPU: a read and a write),
   `bitreverse`, `unreachable`, empty inline assembly, integers up to 64

@@ -295,3 +295,61 @@ unsigned long long rare(unsigned long long a, unsigned long long b)
 		r += 0x1234;
 	return r + __builtin_bitreverse32((unsigned)a) + __builtin_bitreverse8((unsigned char)b);
 }
+
+/* arrays whose length is known only when the function runs. The inner one lives in a
+ * scope of its own inside a loop, so the compiler takes its space and gives it back
+ * (llvm.stacksave, llvm.stackrestore) on every round. */
+static __attribute__((noinline)) unsigned fold(const unsigned *values, unsigned count)
+{
+	unsigned r = 0;
+
+	while (count--)
+		r = r * 31 + values[count];
+	return r;
+}
+
+static __attribute__((noinline)) unsigned fold_bytes(const unsigned char *bytes, unsigned count)
+{
+	unsigned r = 0;
+
+	while (count--)
+		r = r * 7 + bytes[count];
+	return r;
+}
+
+unsigned variable_arrays(unsigned seed, unsigned rounds)
+{
+	unsigned outer_length = (seed & 15) + 1;
+	unsigned outer[outer_length];
+	unsigned r = 0;
+
+	for (unsigned i = 0; i < outer_length; i++)
+		outer[i] = seed + i * 0x9e3779b9u;
+	for (unsigned round = 0; round < (rounds & 7) + 1; round++) {
+		unsigned length = ((seed >> round) & 31) + 1;
+		unsigned char bytes[length * 3];
+		unsigned words[length];
+
+		for (unsigned i = 0; i < length; i++) {
+			bytes[i * 3] = (unsigned char)(seed >> (i & 7));
+			bytes[i * 3 + 1] = (unsigned char)i;
+			bytes[i * 3 + 2] = (unsigned char)round;
+			words[i] = outer[i % outer_length] ^ bytes[i * 3] ^ round;
+		}
+		r += fold(words, length) + fold_bytes(bytes, length * 3);
+	}
+	return r ^ fold(outer, outer_length);
+}
+
+/* rotations to the right and a shift across two words (llvm.fshr) */
+unsigned long long funnels(unsigned long long a, unsigned long long b, unsigned n)
+{
+	unsigned low = (unsigned)a, high = (unsigned)b;
+	unsigned s = n & 31;
+	unsigned r32 = __builtin_rotateright32(low, n);
+	unsigned long long r64 = (a >> (n & 63)) | (a << (-n & 63));
+
+	if (s)
+		r32 += (low >> s) | (high << (32 - s));
+	return r64 ^ ((b >> (n & 63)) | (b << (-n & 63))) ^ r32;
+}

@@ -220,15 +220,24 @@ L2PFunctionCompiler >> emitAdd: anInstruction [
 
 { #category : 'emitting - memory' }
 L2PFunctionCompiler >> emitAlloca: anInstruction [
-	"Take the space from the C stack, 16 bytes aligned as the wasm32 ABI keeps it."
+	"Take the space from the C stack, 16 bytes aligned as the wasm32 ABI keeps it. The count
+	of elements may be known only when the function runs (an array of variable length,
+	alloca()); the function puts the stack pointer back when it returns either way."
 
-	| count |
+	| count size |
 	count := anInstruction operands first.
-	(count isConstantInteger and: [ anInstruction accessType byteSize notNil ]) ifFalse: [
-		^ self unsupported: 'an alloca of variable size' ].
+	size := anInstruction accessType byteSize.
+	size ifNil: [ ^ self unsupported: 'an alloca of a type without a size' ].
+	builder pushInstVar: 2.
+	count isConstantInteger
+		ifTrue: [ builder pushLiteral: size * count value ]
+		ifFalse: [
+			self pushUnsigned: count.
+			size = 1 ifFalse: [
+				builder
+					pushLiteral: size;
+					send: #* ] ].
 	builder
-		pushInstVar: 2;
-		pushLiteral: anInstruction accessType byteSize * count value;
 		send: #-;
 		pushLiteral: -16;
 		send: #bitAnd:;
@@ -498,6 +507,35 @@ L2PFunctionCompiler >> emitFunnelShiftLeft: anInstruction [
 	self storeResultOf: anInstruction
 ]
 
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> emitFunnelShiftRight: anInstruction [
+	"fshr(a, b, n): the low half of (a:b >> n). With a = b it is a rotation. The amount counts
+	modulo the width, and widths are powers of two."
+
+	| type amount |
+	type := anInstruction type.
+	amount := anInstruction operands third.
+	self pushUnsigned: anInstruction operands second.
+	builder pushLiteral: 0.
+	self pushUnsigned: amount.
+	builder
+		pushLiteral: type bits - 1;
+		send: #bitAnd:;
+		send: #-;
+		send: #bitShift:.
+	self pushUnsigned: anInstruction operands first.
+	builder pushLiteral: type bits.
+	self pushUnsigned: amount.
+	builder
+		pushLiteral: type bits - 1;
+		send: #bitAnd:;
+		send: #-;
+		send: #bitShift:;
+		send: #bitOr:.
+	self wrapTo: type.
+	self storeResultOf: anInstruction
+]
+
 { #category : 'emitting - memory' }
 L2PFunctionCompiler >> emitGetelementptr: anInstruction [
 
@@ -598,7 +636,7 @@ L2PFunctionCompiler >> emitIntrinsic: anInstruction [
 		 anySatisfy: [ :prefix | name beginsWith: prefix ]) ifTrue: [ ^ self ].
 	"Intrinsics of the architecture the bitcode was compiled for: left to the host."
 	(name beginsWith: 'llvm.wasm.') ifTrue: [ ^ self emitHostCall: name for: anInstruction ].
-	#( 'llvm.va_start' #emitVariableArgumentsStart: 'llvm.va_copy' #emitVariableArgumentsCopy: 'llvm.returnaddress' #emitReturnAddress: 'llvm.ptrmask.' #emitPointerMask: 'llvm.ucmp.' #emitUnsignedThreeWayComparison: 'llvm.scmp.' #emitSignedThreeWayComparison: 'llvm.bitreverse.' #emitBitReverse: 'llvm.ctpop.' #emitPopulationCount: 'llvm.ctlz.' #emitCountLeadingZeros: 'llvm.cttz.' #emitCountTrailingZeros: 'llvm.uadd.sat.' #emitSaturatingAddition: 'llvm.sadd.with.overflow.' #emitSignedAdditionWithOverflow: 'llvm.smul.with.overflow.' #emitSignedMultiplicationWithOverflow: 'llvm.memmove.' #emitMemoryMove: 'llvm.smin.' #emitSignedMinimum: 'llvm.smax.' #emitSignedMaximum: 'llvm.umin.' #emitUnsignedMinimum: 'llvm.umax.' #emitUnsignedMaximum: 'llvm.abs.' #emitAbsolute: 'llvm.usub.sat.' #emitSaturatingSubtraction: 'llvm.ssub.with.overflow.' #emitSignedSubtractionWithOverflow: 'llvm.uadd.with.overflow.' #emitUnsignedAdditionWithOverflow: 'llvm.umul.with.overflow.' #emitUnsignedMultiplicationWithOverflow: 'llvm.memcpy.' #emitMemoryCopy: 'llvm.memset.' #emitMemoryFill: 'llvm.bswap.' #emitByteSwap: 'llvm.fshl.' #emitFunnelShiftLeft: )
+	#( 'llvm.va_start' #emitVariableArgumentsStart: 'llvm.fshr.' #emitFunnelShiftRight: 'llvm.stacksave' #emitStackSave: 'llvm.stackrestore' #emitStackRestore: 'llvm.va_copy' #emitVariableArgumentsCopy: 'llvm.returnaddress' #emitReturnAddress: 'llvm.ptrmask.' #emitPointerMask: 'llvm.ucmp.' #emitUnsignedThreeWayComparison: 'llvm.scmp.' #emitSignedThreeWayComparison: 'llvm.bitreverse.' #emitBitReverse: 'llvm.ctpop.' #emitPopulationCount: 'llvm.ctlz.' #emitCountLeadingZeros: 'llvm.cttz.' #emitCountTrailingZeros: 'llvm.uadd.sat.' #emitSaturatingAddition: 'llvm.sadd.with.overflow.' #emitSignedAdditionWithOverflow: 'llvm.smul.with.overflow.' #emitSignedMultiplicationWithOverflow: 'llvm.memmove.' #emitMemoryMove: 'llvm.smin.' #emitSignedMinimum: 'llvm.smax.' #emitSignedMaximum: 'llvm.umin.' #emitUnsignedMinimum: 'llvm.umax.' #emitUnsignedMaximum: 'llvm.abs.' #emitAbsolute: 'llvm.usub.sat.' #emitSaturatingSubtraction: 'llvm.ssub.with.overflow.' #emitSignedSubtractionWithOverflow: 'llvm.uadd.with.overflow.' #emitUnsignedAdditionWithOverflow: 'llvm.umul.with.overflow.' #emitUnsignedMultiplicationWithOverflow: 'llvm.memcpy.' #emitMemoryCopy: 'llvm.memset.' #emitMemoryFill: 'llvm.bswap.' #emitByteSwap: 'llvm.fshl.' #emitFunnelShiftLeft: )
 		pairsDo: [ :prefix :selector |
 			(name beginsWith: prefix) ifTrue: [
 				^ (anInstruction operands allSatisfy: [ :each |
@@ -1000,6 +1038,26 @@ L2PFunctionCompiler >> emitStopInsteadOf: anInstruction because: aString [
 	linker noteStopIn: function.
 	anInstruction == anInstruction block instructions last ifTrue: [ ^ builder returnTop ].
 	(anInstruction hasResult and: [ plan isOnStack: anInstruction ]) ifFalse: [ builder popTop ]
+]
+
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> emitStackRestore: anInstruction [
+	"llvm.stackrestore(p): give back what was taken from the C stack since the stacksave
+	that answered p. The compiler brackets a scope that holds an array of variable length
+	with the two."
+
+	self push: anInstruction operands first.
+	builder
+		storeInstVar: 2;
+		popTop
+]
+
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> emitStackSave: anInstruction [
+	"llvm.stacksave(): the stack pointer, for a later llvm.stackrestore."
+
+	builder pushInstVar: 2.
+	self storeResultOf: anInstruction
 ]
 
 { #category : 'emitting - memory' }
