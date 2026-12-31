@@ -6,3 +6,6 @@ bytes     i32 i32      -> i32
 variadic  i32 i64 i32  -> i64
 bits      i64 i64 i32  -> i64
 crowd     i32 i32      -> i32
+atomics   i32 i32      -> i32
+moves     i32 i32 i64  -> i64
+many_arguments  i32 i32 i32  -> i32

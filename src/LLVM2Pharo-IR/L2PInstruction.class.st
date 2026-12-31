@@ -12,6 +12,7 @@ What my operands hold depends on my opcode:
 - alloca: the element count; `accessType` is the element type.
 - getelementptr: the base address, then the indices. The reader has already turned the indices into bytes: `constantOffset` plus, for each pair in `scaledIndices`, value * scale.
 - extractvalue: the aggregate; `indices` holds the member numbers, starting at 0.
+- atomicrmw: the address, then the value; `predicate` is the operation (#xchg #add #sub #and #nand #or #xor #max #min #umax #umin). cmpxchg: the address, the expected value, the new value. For both, `accessType` is the type in memory.
 - everything else: the operands in LLVM's order.
 "
 Class {

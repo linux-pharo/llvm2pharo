@@ -114,6 +114,12 @@ L2PLibLLVM >> arrayLength: aType [
 	^ self ffiCall: #( ulonglong LLVMGetArrayLength2 ( ulong aType ) )
 ]
 
+{ #category : 'instructions' }
+L2PLibLLVM >> atomicBinaryOperation: anAtomicRMW [
+
+	^ self ffiCall: #( int LLVMGetAtomicRMWBinOp ( ulong anAtomicRMW ) )
+]
+
 { #category : 'values' }
 L2PLibLLVM >> basicBlockAsValue: aBlock [
 

@@ -131,6 +131,19 @@ L2PMachine >> memory [
 	^ memory
 ]
 
+{ #category : 'calling' }
+L2PMachine >> populationCountOf: anInteger [
+	"The number of 1 bits in a non-negative integer. Translated code sends this for llvm.ctpop."
+
+	| count rest |
+	count := 0.
+	rest := anInteger.
+	[ rest = 0 ] whileFalse: [
+		count := count + (rest bitAnd: 1).
+		rest := rest bitShift: -1 ].
+	^ count
+]
+
 { #category : 'accessing' }
 L2PMachine >> stackPointer [
 

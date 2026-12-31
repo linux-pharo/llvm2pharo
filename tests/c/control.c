@@ -174,3 +174,83 @@ unsigned crowd(unsigned seed, unsigned rounds)
 		r ^= v[i] + i;
 	return r;
 }
+
+/* atomic operations, which the kernel uses wherever several CPUs could meet */
+static int counter;
+static long long wide_counter;
+
+unsigned atomics(unsigned a, unsigned b)
+{
+	int expected = (int)(a + b + (b & 1));
+	unsigned r;
+
+	__atomic_store_n(&counter, (int)a, __ATOMIC_SEQ_CST);
+	r = (unsigned)__atomic_fetch_add(&counter, (int)b, __ATOMIC_SEQ_CST);
+	r ^= (unsigned)__atomic_fetch_sub(&counter, 3, __ATOMIC_SEQ_CST) << 1;
+	r += (unsigned)__atomic_fetch_and(&counter, (int)(b | 0xff00), __ATOMIC_SEQ_CST);
+	r ^= (unsigned)__atomic_fetch_or(&counter, 0x10, __ATOMIC_SEQ_CST);
+	r += (unsigned)__atomic_fetch_xor(&counter, (int)a, __ATOMIC_SEQ_CST);
+	r ^= (unsigned)__atomic_fetch_nand(&counter, (int)(a >> 3), __ATOMIC_SEQ_CST);
+	r += (unsigned)__atomic_exchange_n(&counter, (int)(a + b), __ATOMIC_SEQ_CST);
+	if (__atomic_compare_exchange_n(&counter, &expected, 77, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
+		r += 1000;
+	else
+		r ^= (unsigned)expected;
+	__atomic_store_n(&wide_counter, (long long)(((unsigned long long)a << 32) | b), __ATOMIC_SEQ_CST);
+	r ^= (unsigned)(__atomic_fetch_add(&wide_counter, -(long long)b - 5, __ATOMIC_SEQ_CST) >> 7);
+	r += (unsigned)__atomic_fetch_sub(&wide_counter, (long long)a << 31, __ATOMIC_SEQ_CST);
+	return r + (unsigned)counter + (unsigned)(wide_counter >> 29);
+}
+
+/* memmove over itself in both directions, counting bits, saturating and checked arithmetic */
+unsigned long long moves(unsigned seed, unsigned length, unsigned long long wide)
+{
+	unsigned char buffer[96];
+	unsigned n = 1 + length % 60, i, sum, low = (unsigned)wide;
+	unsigned long long r = 0;
+	long long checked;
+	int narrow;
+
+	for (i = 0; i < sizeof(buffer); i++) {
+		seed = seed * 1103515245u + 12345u;
+		buffer[i] = (unsigned char)(seed >> 16);
+	}
+	__builtin_memmove(buffer + length % 32, buffer + (length >> 8) % 32, n);
+	__builtin_memmove(buffer + 30 + (length >> 16) % 4, buffer + 32, n);
+	for (i = 0; i < sizeof(buffer); i++)
+		r = r * 131 + buffer[i];
+	r += (unsigned)__builtin_clz(seed | 1) + (unsigned)__builtin_ctz(seed | 0x80000000u) * 3u;
+	r += (unsigned)__builtin_clzll(wide | 1) * 5u + (unsigned)__builtin_ctzll(wide | (1ull << 63)) * 7u;
+	r += (unsigned)__builtin_popcount(seed) * 11u + (unsigned)__builtin_popcountll(wide) * 13u;
+	sum = seed + low;
+	if (sum < seed)
+		sum = ~0u;
+	r ^= sum;
+	if (__builtin_add_overflow((long long)wide, (long long)(wide << 1), &checked))
+		r += 17;
+	if (__builtin_mul_overflow((int)seed, (int)low, &narrow))
+		r += 19;
+	r ^= (unsigned long long)checked + (unsigned)narrow;
+	return r + (unsigned)(((long long)wide > (long long)r) - ((long long)wide < (long long)r));
+}
+
+/* a call through a pointer with more arguments than perform:with:... takes */
+typedef int (*six)(int, int, int, int, int, int);
+
+static int six_a(int a, int b, int c, int d, int e, int f)
+{
+	return a - b * 3 + (c ^ d) - (e << 2) + f;
+}
+
+static int six_b(int a, int b, int c, int d, int e, int f)
+{
+	return f - a + (b & c) + (d | e);
+}
+
+static six six_table[2] = { six_a, six_b };
+
+int many_arguments(int a, int b, unsigned which)
+{
+	return six_table[which & 1](a, b, a ^ b, a + b, a - b, 7)
+	     + six_table[(which >> 1) & 1](b, a, 1, 2, 3, (int)which);
+}

@@ -69,6 +69,12 @@ L2PReferenceTest >> assertSameAsReference: aFunctionName in: aProgramName [
 ]
 
 { #category : 'tests' }
+L2PReferenceTest >> testAtomicOperations [
+
+	self assertSameAsReference: 'atomics' in: 'control'
+]
+
+{ #category : 'tests' }
 L2PReferenceTest >> testBitTricksAndOverflowChecks [
 
 	self assertSameAsReference: 'bits' in: 'control'
@@ -87,6 +93,12 @@ L2PReferenceTest >> testFunctionPointers [
 ]
 
 { #category : 'tests' }
+L2PReferenceTest >> testIndirectCallWithSixArguments [
+
+	self assertSameAsReference: 'many_arguments' in: 'control'
+]
+
+{ #category : 'tests' }
 L2PReferenceTest >> testLoop [
 
 	self assertSameAsReference: 'mix_loop'
@@ -96,6 +108,12 @@ L2PReferenceTest >> testLoop [
 L2PReferenceTest >> testManyValuesAliveAtOnce [
 
 	self assertSameAsReference: 'crowd' in: 'control'
+]
+
+{ #category : 'tests' }
+L2PReferenceTest >> testMemmoveBitCountsAndCheckedArithmetic [
+
+	self assertSameAsReference: 'moves' in: 'control'
 ]
 
 { #category : 'tests' }

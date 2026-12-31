@@ -115,6 +115,12 @@ L2PBitcodeReader >> constantExpressionAt: aRef [
 	opcode := OpcodeNames at: (llvm constOpcode: aRef) ifAbsent: [ #unknown ].
 	(#( #ptrtoint #inttoptr #bitcast ) includes: opcode) ifTrue: [
 		^ self valueAt: (llvm operand: 0 of: aRef) ].
+	(#( #add #sub ) includes: opcode) ifTrue: [
+		^ L2PConstantExpression new
+			  type: (self typeAt: (llvm typeOf: aRef));
+			  opcode: opcode;
+			  operands: { (self valueAt: (llvm operand: 0 of: aRef)). (self valueAt: (llvm operand: 1 of: aRef)) };
+			  yourself ].
 	opcode == #getelementptr ifFalse: [
 		^ self unsupported: 'the constant expression ' , opcode type: (self typeAt: (llvm typeOf: aRef)) ].
 	base := self valueAt: (llvm operand: 0 of: aRef).
@@ -225,6 +231,13 @@ L2PBitcodeReader >> fill: anInstruction from: aRef [
 	anInstruction operands: ((0 to: (llvm numOperands: aRef) - 1) collect: [ :index | self valueAt: (llvm operand: index of: aRef) ]) asArray.
 	opcode == #icmp ifTrue: [ anInstruction predicate: (PredicateNames at: (llvm icmpPredicate: aRef)) ].
 	opcode == #load ifTrue: [ anInstruction accessType: anInstruction type ].
+	opcode == #atomicrmw ifTrue: [
+		anInstruction
+			accessType: anInstruction type;
+			predicate: (#( #xchg #add #sub #and #nand #or #xor #max #min #umax #umin )
+					 at: (llvm atomicBinaryOperation: aRef) + 1
+					 ifAbsent: [ #other ]) ].
+	opcode == #cmpxchg ifTrue: [ anInstruction accessType: anInstruction operands second type ].
 	opcode == #store ifTrue: [ anInstruction accessType: anInstruction operands first type ].
 	opcode == #alloca ifTrue: [ anInstruction accessType: (self typeAt: (llvm allocatedType: aRef)) ].
 	(#( #extractvalue #insertvalue ) includes: opcode) ifTrue: [

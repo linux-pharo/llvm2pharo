@@ -19,7 +19,8 @@ Class {
 		'addresses',
 		'functionNumbers',
 		'selectors',
-		'unsupported'
+		'unsupported',
+		'hostHooks'
 	],
 	#category : 'LLVM2Pharo-Compiler',
 	#package : 'LLVM2Pharo-Compiler'
@@ -37,6 +38,15 @@ L2PModuleCompiler >> addressOf: aValue [
 
 	aValue isFunction ifTrue: [ ^ functionNumbers at: aValue ].
 	aValue isGlobal ifTrue: [ ^ addresses at: aValue ].
+	aValue isConstantInteger ifTrue: [ ^ aValue value ].
+	aValue isUndefined ifTrue: [ ^ 0 ].
+	(aValue isKindOf: L2PConstantExpression) ifTrue: [
+		| left right |
+		left := self addressOf: aValue operands first.
+		right := self addressOf: aValue operands second.
+		^ (aValue opcode == #add
+			   ifTrue: [ left + right ]
+			   ifFalse: [ left - right ]) bitAnd: aValue type mask ].
 	^ (self addressOf: aValue base) + aValue offset
 ]
 
@@ -112,6 +122,33 @@ L2PModuleCompiler >> functionTable [
 	^ table
 ]
 
+{ #category : 'linking' }
+L2PModuleCompiler >> hostHooks [
+	"What the translated code expects from whoever runs it, beyond the functions the module
+	declares: selector -> what it stands for (an intrinsic's name, or assembler text)."
+
+	^ hostHooks
+]
+
+{ #category : 'linking' }
+L2PModuleCompiler >> hostSelectorFor: aDescription argumentCount: anInteger [
+	"The selector that stands for something only the host can do: an intrinsic of the
+	architecture the bitcode was compiled for, or inline assembly. The machine class must
+	implement it; translated code sends it to self."
+
+	| base selector |
+	base := hostHooks keyAtValue: aDescription ifAbsent: [ nil ].
+	base ifNotNil: [ ^ base ].
+	selector := 'host_' , ((aDescription beginsWith: 'llvm.')
+		             ifTrue: [ (aDescription allButFirst: 5) collect: [ :each | each isAlphaNumeric ifTrue: [ each ] ifFalse: [ $_ ] ] ]
+		             ifFalse: [ 'assembly' , (hostHooks size + 1) printString ]).
+	anInteger > 0 ifTrue: [
+		selector := selector , ':'.
+		anInteger - 1 timesRepeat: [ selector := selector , '_:' ] ].
+	hostHooks at: selector asSymbol put: aDescription.
+	^ selector asSymbol
+]
+
 { #category : 'initialization' }
 L2PModuleCompiler >> initialize [
 
@@ -120,7 +157,8 @@ L2PModuleCompiler >> initialize [
 	addresses := IdentityDictionary new.
 	functionNumbers := IdentityDictionary new.
 	selectors := IdentityDictionary new.
-	unsupported := OrderedCollection new
+	unsupported := OrderedCollection new.
+	hostHooks := Dictionary new
 ]
 
 { #category : 'linking' }

@@ -5,7 +5,7 @@ I compute liveness with the usual backward data flow over the basic blocks, redu
 
 Two things are particular to how the function compiler emits code:
 - A phi is written on the edges that enter its block, at the position of the predecessor's terminator, and its operands are read there. So the interval of a phi reaches back to those terminators.
-- An instruction reads all its operands before it stores its result, so a result may take the slot of an operand that dies at that instruction. A phi does not get this benefit, to keep the edge copies simple to reason about.
+- An instruction reads all its operands before it stores its result, so a result may take the slot of an operand that dies at that instruction. A few instructions store first (see storesBeforeItReads:) and do not get this benefit.
 
 Arguments keep their own temporaries and are never shared.
 
@@ -57,7 +57,7 @@ L2PTempAllocator >> assignSlots [
 			| start |
 			start := starts at: value.
 			(active select: [ :each |
-				 value opcode == #phi
+				 (self storesBeforeItReads: value)
 					 ifTrue: [ (ends at: each) < start ]
 					 ifFalse: [ (ends at: each) <= start ] ]) do: [ :expired |
 				active remove: expired.
@@ -175,6 +175,16 @@ L2PTempAllocator >> slotCount [
 L2PTempAllocator >> slotOf: anInstruction [
 
 	^ slots at: anInstruction
+]
+
+{ #category : 'testing' }
+L2PTempAllocator >> storesBeforeItReads: anInstruction [
+	"Most instructions read all their operands and then store their result, so the result
+	may take the slot of an operand that dies there. These do not: a phi is written on the
+	edges, and an atomic operation keeps what it read in its result while it still needs
+	its operands to compute and write the new value."
+
+	^ #( #phi #atomicrmw #cmpxchg ) includes: anInstruction opcode
 ]
 
 { #category : 'allocating' }
