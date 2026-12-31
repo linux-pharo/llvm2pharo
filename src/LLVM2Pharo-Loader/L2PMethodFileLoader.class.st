@@ -108,14 +108,17 @@ L2PMethodFileLoader >> buildMemory [
 ]
 
 { #category : 'building' }
-L2PMethodFileLoader >> buildMethod: aSelector arguments: argumentCount temporaries: temporaryCount largeFrame: aBoolean literals: literals bytecodeAt: start size: size [
+L2PMethodFileLoader >> buildMethod: aSelector arguments: argumentCount temporaries: temporaryCount largeFrame: aBoolean primitive: primitive literals: literals bytecodeAt: start size: size [
 	"A method made by hand: the header says how many literals, temporaries and arguments
-	there are; then come the literals, the bytecode, and the bytes Pharo keeps after it."
+	there are and whether the bytecode begins with the call of a primitive; then come the
+	literals, the bytecode, and the bytes Pharo keeps after it."
 
 	| method first |
 	method := CompiledMethod
 		          basicNew: size + L2PMethodFileFormat trailerSize
-		          header: literals size + 2 + (aBoolean
+		          header: literals size + 2 + (primitive = 0
+				           ifTrue: [ 0 ]
+				           ifFalse: [ 1 bitShift: 16 ]) + (aBoolean
 				           ifTrue: [ 1 bitShift: 17 ]
 				           ifFalse: [ 0 ]) + (temporaryCount bitShift: 18) + (argumentCount bitShift: 24).
 	literals doWithIndex: [ :each :index | method literalAt: index put: each ].
@@ -166,10 +169,13 @@ L2PMethodFileLoader >> checkHeader [
 ]
 
 { #category : 'checking' }
-L2PMethodFileLoader >> checkMethod: aSelector arguments: argumentCount temporaries: temporaryCount literals: literalCount size: size [
+L2PMethodFileLoader >> checkMethod: aSelector arguments: argumentCount temporaries: temporaryCount primitive: primitive literals: literalCount bytecodeAt: start size: size [
 
 	| problem |
 	problem := nil.
+	(primitive = 0 or: [
+		 size >= 3 and: [ (bytes at: start) = 248 and: [ (bytes at: start + 1) + ((bytes at: start + 2) bitShift: 8) = primitive ] ] ])
+		ifFalse: [ problem := 'it is said to have the primitive ' , primitive printString , ' but its bytecode does not begin with the call of it' ].
 	aSelector numArgs = argumentCount ifFalse: [
 		problem := 'it takes ' , argumentCount printString , ' arguments but its selector has room for ' , aSelector numArgs printString ].
 	argumentCount > 15 ifTrue: [ problem := 'it has ' , argumentCount printString , ' arguments; a method takes at most 15' ].
@@ -341,12 +347,13 @@ L2PMethodFileLoader >> readCode [
 	wanted := name = L2PMethodFileFormat portableInstructionSet or: [ instructionSets includes: name ].
 	wanted ifFalse: [ skippedInstructionSets add: name ].
 	self nextNumber timesRepeat: [
-		| selector argumentCount temporaryCount largeFrame literals size start |
+		| selector argumentCount temporaryCount largeFrame primitive literals size start |
 		selector := self nextString asSymbol.
 		section := 'the method ' , selector , ' (section ' , L2PMethodFileFormat codeTag , ')'.
 		argumentCount := self nextNumber.
 		temporaryCount := self nextNumber.
 		largeFrame := self nextNumber = 1.
+		primitive := self nextNumber.
 		literals := (1 to: self nextNumber) collect: [ :each | self nextLiteral ].
 		size := self nextNumber.
 		start := self skip: size.
@@ -355,13 +362,16 @@ L2PMethodFileLoader >> readCode [
 				checkMethod: selector
 				arguments: argumentCount
 				temporaries: temporaryCount
+				primitive: primitive
 				literals: literals size
+				bytecodeAt: start
 				size: size.
 			methods at: selector put: (self
 					 buildMethod: selector
 					 arguments: argumentCount
 					 temporaries: temporaryCount
 					 largeFrame: largeFrame
+					 primitive: primitive
 					 literals: literals
 					 bytecodeAt: start
 					 size: size) ] ]

@@ -19,7 +19,9 @@ out=$(realpath "$2")
 # Work on a copy of the image, and let Pharo save that copy when the scripts are done.
 cp "$minimal" "$out"
 cp "${minimal%.image}.changes" "${out%.image}.changes"
+# A minimal image comes without a sources file; link one only when it is there.
 for sources in "$(dirname "$minimal")"/*.sources; do
+	[ -e "$sources" ] || continue
 	[ -e "$(dirname "$out")/$(basename "$sources")" ] || ln -s "$(realpath "$sources")" "$(dirname "$out")/"
 done
 run_with_settings "$out" "--save --quit" "$ROOT/scripts/method-file-image.st" \

@@ -58,6 +58,43 @@ L2PMethodFileTest >> bytesWithSection: aTag content: aByteArray [
 ]
 
 { #category : 'tests' }
+L2PMethodFileTest >> testAMethodWithAPrimitiveKeepsIt [
+	"The assembler gives the shortest methods a primitive: answer a constant, the receiver,
+	or a variable of the receiver. Translated functions that do nothing else are such methods."
+
+	| program loaded |
+	program := L2PMachine newAnonymousSubclass.
+	{
+		(#fn_zero -> [ :builder | builder pushLiteral: 0 ]).
+		(#fn_memory -> [ :builder | builder pushInstVar: 1 ]) } do: [ :each |
+		| builder method |
+		builder := OCIRBuilder new.
+		builder numArgs: 0.
+		each value value: builder.
+		builder returnTop.
+		method := builder ir compiledMethod.
+		method selector: each key.
+		program addSelectorSilently: each key withMethod: method ].
+	program
+		initialMemory: (ByteArray new: 4096);
+		functionSelectors: #( #fn_zero #fn_memory );
+		selectorsByName: (Dictionary new
+				 at: 'zero' put: #fn_zero;
+				 yourself);
+		signaturesByName: (Dictionary new
+				 at: 'zero' put: #( 32 );
+				 yourself).
+	self assert: (program >> #fn_zero) primitive > 0.
+	self assert: (program >> #fn_memory) primitive > 0.
+	loaded := L2PMethodFileLoader loadBytes: (L2PMethodFileWriter bytesOf: program).
+	#( #fn_zero #fn_memory ) do: [ :each |
+		self assert: (loaded >> each) primitive equals: (program >> each) primitive.
+		self assert: (loaded >> each) header equals: (program >> each) header ].
+	self assert: (loaded new call: 'zero') equals: 0.
+	self assert: loaded new fn_memory size equals: 4096
+]
+
+{ #category : 'tests' }
 L2PMethodFileTest >> testAUnknownSectionThatMayBeSkippedIsSkipped [
 
 	| loaded |
@@ -89,7 +126,7 @@ L2PMethodFileTest >> testCodeForAnInstructionSetTheVMLacksIsSkipped [
 		           nextPut: 1;
 		           nextPut: selector size;
 		           nextPutAll: selector asByteArray;
-		           nextPutAll: #[ 2 2 0 0 1 92 ];
+		           nextPutAll: #[ 2 2 0 0 0 1 92 ];
 		           contents.
 	file := self bytesWithSection: 'CODE' content: content.
 	loader := L2PMethodFileLoader new.
@@ -143,6 +180,32 @@ L2PMethodFileTest >> testLoadsWithoutWhatTheClassAboveLacksWhenAskedTo [
 	self assert: loader missingSelectors equals: #( #host_fly: ).
 	self assert: (loader descriptionOfRequired: #host_fly:) equals: 'llvm.fly'.
 	self assert: (loaded new call: 'op_add' withArguments: #( 3 4 )) equals: 7
+]
+
+{ #category : 'tests' }
+L2PMethodFileTest >> testNamesAMethodWhosePrimitiveIsNotInItsBytecode [
+	"The same broken method as in testCodeForAnInstructionSetTheVMLacksIsSkipped, now said
+	to have a primitive."
+
+	| selector content |
+	selector := self class originalClass selectorOf: 'op_add'.
+	content := (WriteStream on: ByteArray new)
+		           nextPut: 6;
+		           nextPutAll: 'future' asByteArray;
+		           nextPut: 1;
+		           nextPut: selector size;
+		           nextPutAll: selector asByteArray;
+		           nextPutAll: #[ 2 2 0 9 0 1 92 ];
+		           contents.
+	self
+		should: [
+			L2PMethodFileLoader new
+				instructionSets: #( 'future' );
+				loadBytes: (self bytesWithSection: 'CODE' content: content) ]
+		raise: L2PMethodFileError
+		withExceptionDo: [ :error |
+			self assert: (error messageText includesSubstring: selector).
+			self assert: (error messageText includesSubstring: 'primitive 9') ]
 ]
 
 { #category : 'tests' }

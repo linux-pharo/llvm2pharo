@@ -3,7 +3,7 @@ I write a translated program, a subclass of L2PMachine as L2PModuleCompiler make
 
 	L2PMethodFileWriter write: machineClass toFile: 'program.lpmf'
 
-What I write is what the class holds: its methods, the linear memory as it is before the program runs, the function table, the names and signatures of the functions, and the selectors the program needs from the class above it. Nothing is translated again and nothing is guessed: a method I cannot describe in the format (it has a primitive, or a literal of a kind the format does not have) makes me stop with an L2PMethodFileError that names the method.
+What I write is what the class holds: its methods, the linear memory as it is before the program runs, the function table, the names and signatures of the functions, and the selectors the program needs from the class above it. Nothing is translated again and nothing is guessed: a method I cannot describe in the format (it has a literal of a kind the format does not have, or keeps more than its selector where a method keeps its selector) makes me stop with an L2PMethodFileError that names the method.
 
 information: adds pairs of strings that say where the file comes from. They are for people; the loader keeps them and does not act on them.
 "
@@ -200,14 +200,13 @@ L2PMethodFileWriter >> putMemory [
 L2PMethodFileWriter >> putMethod: aMethod [
 
 	| literals |
-	aMethod primitive = 0 ifFalse: [
-		^ self fail: 'the method ' , aMethod selector , ' has a primitive; the format has no place for that' ].
 	self putString: aMethod selector.
 	self putNumber: aMethod numArgs.
 	self putNumber: aMethod numTemps.
 	self putNumber: (aMethod frameSize = CompiledMethod fullFrameSize
 			 ifTrue: [ 1 ]
 			 ifFalse: [ 0 ]).
+	self putNumber: aMethod primitive.
 	literals := self literalsOf: aMethod.
 	self putNumber: literals size.
 	literals do: [ :each | self putLiteral: each of: aMethod ].
