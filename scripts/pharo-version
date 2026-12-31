@@ -1,0 +1,6 @@
+# The Pharo image this project is developed and tested with.
+# This is the one place that names it: to move to a newer build, change these
+# three lines, run scripts/get-image.sh and scripts/test.sh, and commit.
+PHARO_VERSION=15.0
+PHARO_BUILD=394
+PHARO_SHA=4c4afc94b6

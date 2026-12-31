@@ -18,17 +18,23 @@ as it happens, including what does not work yet and what was tried and dropped.
 - Reading a bitcode file from Pharo through libLLVM's C API (FFI) into plain
   Pharo objects: globals with their initializers, functions, basic blocks,
   instructions and operands.
-- Translating functions to methods and running them in the same image. Four
-  small C functions (`tests/c/basics.c`: a loop that accumulates, a pointer to
+- Translating functions to methods and running them in the same image.
+  Eight small C functions (`tests/c/basics.c`, `tests/c/control.c`: loops,
   a struct on the C stack, function pointers from a table in data, 64-bit
-  multiplication and division) give the same results as a reference run for
-  1,000 generated inputs each. The reference is the same C compiled to
-  WebAssembly and run by node.
-- What that needed, and nothing more: `add sub mul udiv and or xor`, `shl
-  lshr ashr` by a constant, `icmp eq`, `zext sext trunc`, `select`, `phi`,
-  `br`, `ret`, `load store getelementptr alloca`, direct and indirect `call`,
-  the intrinsics `llvm.lifetime.*` and `llvm.smin`, integers up to 64 bits,
+  arithmetic, a switch, signed and unsigned comparisons, shifts) give the same
+  results as a reference run for 1,000 generated inputs each. The reference
+  is the same C compiled to WebAssembly and run by node.
+- What is implemented is what those functions and the first files of the
+  kernel's `lib/` needed, and nothing more: `add sub mul udiv sdiv urem and
+  or xor shl lshr ashr`, `icmp`, `zext sext trunc ptrtoint`, `select`, `phi`,
+  `br`, `switch`, `ret`, `load store getelementptr alloca`, `extractvalue`,
+  direct and indirect `call`, the intrinsics `llvm.lifetime.*`, `smin smax
+  umin umax abs usub.sat ssub.with.overflow memcpy`, integers up to 64 bits,
   globals initialized with integers, addresses and function pointers.
+- Values share method temporaries, so a function may have many more than 63
+  values as long as no more than that are alive at once.
+- Counting what a set of bitcode files needs and what of it is missing
+  (`scripts/census.sh`). This is how the next thing to implement is chosen.
 - Refusing the rest by name: one error lists every unsupported thing in the
   module, how often it occurs and in which functions.
 - Printing a listing of what was read (`scripts/listing.sh`), numbered like
@@ -38,12 +44,10 @@ as it happens, including what does not work yet and what was tried and dropped.
 
 **Does not work yet**
 
-- Most of LLVM IR: the other `icmp` predicates, shifts by a variable amount,
-  signed division, `switch`, variable arguments, the memory intrinsics, and
-  whatever else the kernel turns out to need. These are added in the order
+- Most of LLVM IR: variable arguments, the other memory intrinsics, 128-bit
+  integers, inline assembly, and whatever else the kernel turns out to need. These are added in the order
   of how often the kernel uses them, once it can be compiled to bitcode.
-- Functions with more than 63 values (arguments plus instruction results).
-  Every value has its own method temporary for now.
+- Functions with more than 63 values alive at once.
 - Speed. It is 10 to 100 times slower than the WebAssembly reference on the
   test functions (`scripts/measure.sh`); 64-bit arithmetic is the slowest
   part. See the [log](https://github.com/linux-pharo/linux-pharo/blob/main/docs/log.md).
@@ -70,7 +74,9 @@ See the decision [The scope is what Linux needs](https://github.com/linux-pharo/
 
 ## Requirements
 
-- A Pharo 14 image (the full image, which has the FFI) and a Pharo VM.
+- Pharo 15: the full image, which has the FFI, and a Pharo VM. The exact
+  build the project is tested with is named in `scripts/pharo-version`, and
+  `scripts/get-image.sh` downloads it. Older Pharo versions are not supported.
 - libLLVM as a shared library. The library must be as new as the compiler
   that wrote the bitcode, or newer: LLVM reads bitcode from older releases,
   not from newer ones. The newest `libLLVM.so.<major>.1` found is used; set
@@ -84,7 +90,7 @@ Developed on Linux aarch64 with clang 21 and libLLVM 21 and 22.
 
 ```sh
 export PHARO_VM=/path/to/pharo                # the VM launcher
-export PHARO_IMAGE=/path/to/Pharo.image       # default: build/image/Pharo.image
+scripts/get-image.sh                          # the pinned Pharo 15 image, into build/image
 
 scripts/test.sh                               # build the test inputs, run all tests
 scripts/listing.sh build/c/basics.bc          # print what the reader sees
@@ -112,7 +118,7 @@ Arguments and results are unsigned integers: a 32-bit `-1` is `16rFFFFFFFF`.
 
 ### Note for Linux aarch64
 
-Pharo 14 asks the VM for UUIDs, which needs VM 10.3.9 or newer, and loading a
+Pharo 15 asks the VM for UUIDs, which needs VM 10.3.9 or newer, and loading a
 package needs a UUID. The newest prebuilt VM for Linux aarch64 is 10.2.1.
 `scripts/load.st` installs a fallback (random bytes) in the unsaved image when
 the VM cannot answer. With a newer VM the fallback is not installed.
@@ -128,7 +134,7 @@ the VM cannot answer. With a newer VM the fallback is not installed.
 | `src/LLVM2Pharo-Tests` | SUnit tests |
 | `tests/c` | C sources the tests are built from, and which functions to compare |
 | `tests/reference` | The reference run: the WebAssembly build of a test program, driven by node |
-| `scripts` | One command per task: `test.sh`, `listing.sh`, `measure.sh`, and `normalize.sh` (rewrite `src/` the way Pharo writes Tonel) |
+| `scripts` | One command per task: `get-image.sh`, `test.sh`, `listing.sh`, `census.sh` (count what bitcode files need), `measure.sh`, and `normalize.sh` (rewrite `src/` the way Pharo writes Tonel) |
 
 ## Documentation
 

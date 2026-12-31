@@ -5,7 +5,7 @@
 set -eu
 . "$(dirname "$0")/env.sh"
 
-LLVM2PHARO_EXPORT="$ROOT/build/export" run_pharo "$ROOT/scripts/load.st" "$ROOT/scripts/export.st" | grep -v '^MetacelloNotification' || true
+LLVM2PHARO_EXPORT="$ROOT/build/export" run_pharo "$ROOT/scripts/load.st" "$ROOT/scripts/export.st"
 for package in "$ROOT"/build/export/*/; do
 	name=$(basename "$package")
 	rm -rf "$ROOT/src/$name"

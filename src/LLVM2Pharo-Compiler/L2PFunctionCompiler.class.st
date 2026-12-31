@@ -242,7 +242,7 @@ L2PFunctionCompiler >> emitGetelementptr: anInstruction [
 			pushLiteral: each value;
 			send: #*;
 			send: #+ ].
-	(anInstruction constantOffset < 0 or: [ anInstruction scaledIndices notEmpty ]) ifTrue: [
+	(anInstruction constantOffset < 0 or: [ anInstruction scaledIndices isNotEmpty ]) ifTrue: [
 		self wrapTo: anInstruction type ].
 	self storeResultOf: anInstruction
 ]

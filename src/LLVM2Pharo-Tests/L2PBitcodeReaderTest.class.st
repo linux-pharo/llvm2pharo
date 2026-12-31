@@ -63,7 +63,7 @@ L2PBitcodeReaderTest >> testGetelementptrIsReducedToBytes [
 	geps := (module functionNamed: 'account_apply') instructions select: [ :each | each opcode == #getelementptr ].
 	self assert: (geps collect: [ :each | each constantOffset ]) asSet equals: #( 2 4 8 ) asSet.
 	geps := (module functionNamed: 'func_ptr') instructions select: [ :each | each opcode == #getelementptr ].
-	self assert: geps notEmpty.
+	self assert: geps isNotEmpty.
 	geps do: [ :each |
 		self assert: each operands first equals: (module globalNamed: 'op_table').
 		self assert: each scaledIndices first value equals: 4 ]
@@ -93,7 +93,7 @@ L2PBitcodeReaderTest >> testLoopHasPhisAndABackEdge [
 
 	| function |
 	function := module functionNamed: 'mix_loop'.
-	self assert: (function blocks anySatisfy: [ :block | block phis notEmpty ]).
+	self assert: (function blocks anySatisfy: [ :block | block phis isNotEmpty ]).
 	self assert: (function blocks anySatisfy: [ :block |
 			 block successors anySatisfy: [ :successor | successor index <= block index ] ]).
 	function blocks do: [ :block |
