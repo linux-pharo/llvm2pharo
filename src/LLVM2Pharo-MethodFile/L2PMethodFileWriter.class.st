@@ -41,7 +41,7 @@ L2PMethodFileWriter >> bytesOf: aMachineClass [
 	stream nextPutAll: L2PMethodFileFormat magic asByteArray.
 	self putHeaderNumber: L2PMethodFileFormat version.
 	self putHeaderNumber: L2PMethodFileFormat kindProgram.
-	self putHeaderNumber: machineClass initialMemory size.
+	self putHeaderNumber: machineClass memorySize.
 	self putHeaderNumber: 0.
 	self putHeaderNumber: 0.
 	self section: L2PMethodFileFormat infoTag do: [ self putInformation ].
@@ -131,7 +131,7 @@ L2PMethodFileWriter >> memoryRunsOf: aByteArray [
 L2PMethodFileWriter >> putFunctionTable [
 
 	self putNumber: machineClass functionSelectors size.
-	machineClass functionSelectors do: [ :each | self putString: each ]
+	machineClass functionSelectors do: [ :each | self putString: (each ifNil: [ '' ]) ]
 ]
 
 { #category : 'private' }
@@ -191,7 +191,7 @@ L2PMethodFileWriter >> putMemory [
 	runs := self memoryRunsOf: memory.
 	self putNumber: runs size.
 	runs do: [ :each |
-		self putNumber: each first - 1.
+		self putNumber: machineClass initialMemoryAddress + each first - 1.
 		self putNumber: each size.
 		stream next: each size putAll: memory startingAt: each first ]
 ]

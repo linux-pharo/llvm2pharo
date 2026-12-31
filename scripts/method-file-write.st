@@ -37,7 +37,7 @@ writing := [
 	                   write: machineClass toFile: (environment at: 'LLVM2PHARO_METHOD_FILE') ] timeToRun.
 out
 	nextPutAll: 'functions   '; nextPutAll: machineClass methods size printString; lf;
-	nextPutAll: 'memory      '; nextPutAll: machineClass initialMemory size printString; nextPutAll: ' bytes'; lf;
+	nextPutAll: 'memory      '; nextPutAll: machineClass memorySize printString; nextPutAll: ' bytes'; lf;
 	nextPutAll: 'translating '; nextPutAll: translating asMilliSeconds printString; nextPutAll: ' ms'; lf;
 	nextPutAll: 'writing     '; nextPutAll: writing asMilliSeconds printString; nextPutAll: ' ms'; lf;
 	nextPutAll: 'file        '; nextPutAll: size printString; nextPutAll: ' bytes'; lf.

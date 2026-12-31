@@ -20,7 +20,8 @@ After the header, all numbers are unsigned and written seven bits to a byte, low
 	MACH   the name of the class the program expects above it
 	NEED   the selectors that class must understand, each with what it stands for
 	MEMO   the bytes of the linear memory that are not zero: runs of (address, length, bytes)
-	FUNC   the function table: the selector of function number 1, 2, 3, ...
+	FUNC   the function table: the selector of function number 1, 2, 3, ...; an empty one
+	       for a number that has no function
 	NAME   for every function with a name in the source: the name, its selector, and the widths
 	       in bits of its parameters and then of its result (0 where it is not an integer)
 	CODE   the name of an instruction set, then the methods encoded for it

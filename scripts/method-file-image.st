@@ -51,7 +51,7 @@ Smalltalk at: ((setting value: 'GLOBAL') ifNil: [ 'L2PProgram' ]) asSymbol put: 
 out
 	nextPutAll: 'loader      '; nextPutAll: loading asMilliSeconds printString; nextPutAll: ' ms to load its two packages'; lf;
 	nextPutAll: 'functions   '; nextPutAll: machineClass methods size printString; lf;
-	nextPutAll: 'memory      '; nextPutAll: machineClass initialMemory size printString; nextPutAll: ' bytes'; lf;
+	nextPutAll: 'memory      '; nextPutAll: machineClass memorySize printString; nextPutAll: ' bytes'; lf;
 	nextPutAll: 'loading     '; nextPutAll: reading asMilliSeconds printString; nextPutAll: ' ms'; lf.
 loader missingSelectors do: [ :each |
 	out nextPutAll: 'missing     '; nextPutAll: each; nextPutAll: '  '; nextPutAll: ((loader descriptionOfRequired: each) copyReplaceAll: String lf with: ' '); lf ].

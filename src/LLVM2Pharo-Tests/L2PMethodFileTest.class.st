@@ -95,6 +95,25 @@ L2PMethodFileTest >> testAMethodWithAPrimitiveKeepsIt [
 ]
 
 { #category : 'tests' }
+L2PMethodFileTest >> testAProgramPlacedElsewhereKeepsItsPlace [
+	"Data that does not start at the usual address, and function numbers that start at 2."
+
+	| original loaded |
+	original := L2PModuleCompiler new
+		            firstDataAddress: 16r20000;
+		            firstFunctionNumber: 2;
+		            compile: (L2PBitcodeReader readFile: (L2PFixtures bitcodeNamed: 'basics')).
+	loaded := L2PMethodFileLoader loadBytes: (L2PMethodFileWriter bytesOf: original).
+	self assert: loaded functionSelectors equals: original functionSelectors.
+	self assert: loaded functionSelectors first isNil.
+	self assert: loaded initialMemoryAddress >= 16r20000.
+	self assert: loaded newMemory equals: original newMemory.
+	self
+		assert: (loaded new call: 'func_ptr' withArguments: #( 12 5 6 ))
+		equals: (original new call: 'func_ptr' withArguments: #( 12 5 6 ))
+]
+
+{ #category : 'tests' }
 L2PMethodFileTest >> testAUnknownSectionThatMayBeSkippedIsSkipped [
 
 	| loaded |
@@ -146,7 +165,8 @@ L2PMethodFileTest >> testLoadedClassHoldsWhatTheOriginalHolds [
 	original := self class originalClass.
 	loaded := L2PMethodFileLoader loadBytes: self bytes.
 	self assert: loaded superclass identicalTo: original superclass.
-	self assert: loaded initialMemory equals: original initialMemory.
+	self assert: loaded memorySize equals: original memorySize.
+	self assert: loaded newMemory equals: original newMemory.
 	self assert: loaded functionSelectors equals: original functionSelectors.
 	self assert: loaded methods size equals: original methods size.
 	original methods do: [ :each |
@@ -276,14 +296,14 @@ L2PMethodFileTest >> testTheHeaderIsAtFixedPlaces [
 	self assert: (file first: 4) asString equals: 'LPMF'.
 	self assert: (file uint32AtOffset: 4) equals: L2PMethodFileFormat version.
 	self assert: (file uint32AtOffset: 8) equals: 0.
-	self assert: (file uint32AtOffset: 12) equals: self class originalClass initialMemory size.
+	self assert: (file uint32AtOffset: 12) equals: self class originalClass memorySize.
 	self assert: (file copyFrom: 25 to: 28) asString equals: 'info'
 ]
 
 { #category : 'tests' }
 L2PMethodFileTest >> testTheMemoryIsWrittenWithoutItsZeros [
 
-	self assert: self class fileBytes size < (self class originalClass initialMemory size // 10)
+	self assert: self class fileBytes size < (self class originalClass memorySize // 10)
 ]
 
 { #category : 'fixtures' }

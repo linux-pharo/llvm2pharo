@@ -80,8 +80,8 @@ L2PMethodFileLoader >> buildClass [
 
 	| machineClass |
 	machineClass := self superclassToUse newAnonymousSubclass.
+	self buildMemoryOf: machineClass.
 	machineClass
-		initialMemory: self buildMemory;
 		functionSelectors: functionTable;
 		selectorsByName: selectorsByName;
 		signaturesByName: signaturesByName.
@@ -94,17 +94,28 @@ L2PMethodFileLoader >> buildClass [
 ]
 
 { #category : 'building' }
-L2PMethodFileLoader >> buildMemory [
+L2PMethodFileLoader >> buildMemoryOf: aMachineClass [
+	"The class keeps the bytes from the first run to the end of the last one, and the size of
+	the whole memory; the rest starts as zeros (L2PMachine class>>newMemory)."
 
-	| memory |
-	memory := ByteArray new: memorySize.
+	| first last memory |
+	first := memoryRuns inject: memorySize into: [ :lowest :each | lowest min: each first ].
+	last := memoryRuns inject: first into: [ :highest :each | highest max: each first + each second ].
+	last <= memorySize ifFalse: [
+		^ self fail:
+			  'the memory has bytes up to address ' , last printString , ' but is said to be ' , memorySize printString
+			  , ' bytes large' ].
+	memory := ByteArray new: last - first.
 	memoryRuns do: [ :each |
 		memory
-			replaceFrom: each first + 1
-			to: each first + each second
+			replaceFrom: each first - first + 1
+			to: each first - first + each second
 			with: bytes
 			startingAt: each third ].
-	^ memory
+	aMachineClass
+		initialMemory: memory;
+		initialMemoryAddress: first;
+		memorySize: memorySize
 ]
 
 { #category : 'building' }
@@ -380,7 +391,8 @@ L2PMethodFileLoader >> readCode [
 { #category : 'reading' }
 L2PMethodFileLoader >> readFunctionTable [
 
-	functionTable := (1 to: self nextNumber) collect: [ :each | self nextString asSymbol ]
+	functionTable := (1 to: self nextNumber) collect: [ :each |
+		                 self nextString ifEmpty: [ nil ] ifNotEmpty: [ :name | name asSymbol ] ]
 ]
 
 { #category : 'reading' }
