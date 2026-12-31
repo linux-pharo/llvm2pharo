@@ -9,5 +9,7 @@ PHARO_SHA=4c4afc94b6
 # newest builds published for each; any VM that runs the image above will do.
 # (For aarch64 the newest published VM is older than the image asks for; see the
 # README's note on Linux aarch64.)
-PHARO_VM_x86_64=PharoVM-v12.0.8-beta+58.bba6d0ed7-Linux-x86_64-bin.zip
+# x86_64: v12.0.8-beta+58 is newer, but with it the image fails to find libgit2's
+# symbols (Iceberg wants them when the image starts or ends), so the scripts stop.
+PHARO_VM_x86_64=PharoVM-10.3.2-b8793dd2-Linux-x86_64-bin.zip
 PHARO_VM_aarch64=PharoVM-10.2.1-d417aebd-Linux-aarch64-bin.zip
