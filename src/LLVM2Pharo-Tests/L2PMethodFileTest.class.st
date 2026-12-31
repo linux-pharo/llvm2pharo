@@ -199,6 +199,8 @@ L2PMethodFileTest >> testLoadsWithoutWhatTheClassAboveLacksWhenAskedTo [
 	loaded := loader loadBytes: (self bytesWithSection: 'NEED' content: content).
 	self assert: loader missingSelectors equals: #( #host_fly: ).
 	self assert: (loader descriptionOfRequired: #host_fly:) equals: 'llvm.fly'.
+	self assert: loaded missingSelectors equals: #( #host_fly: ).
+	self assert: (loaded requiredSelectors at: #host_fly:) equals: 'llvm.fly'.
 	self assert: (loaded new call: 'op_add' withArguments: #( 3 4 )) equals: 7
 ]
 

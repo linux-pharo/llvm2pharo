@@ -81,6 +81,15 @@ L2PMachine class >> memorySize: anInteger [
 	memorySize := anInteger
 ]
 
+{ #category : 'accessing' }
+L2PMachine class >> missingSelectors [
+	"The required selectors that no class above the program implements, in order. A
+	program that has some runs until it sends one of them; whoever starts it can name them
+	first (requiredSelectors says what each stands for)."
+
+	^ (self requiredSelectors keys reject: [ :each | self canUnderstand: each ]) asSortedCollection asArray
+]
+
 { #category : 'instance creation' }
 L2PMachine class >> newMemory [
 	"A linear memory as the program expects to find it when it starts."
