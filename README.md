@@ -54,6 +54,14 @@ as it happens, including what does not work yet and what was tried and dropped.
   the host has to implement (`hostHooks`). `scripts/report.sh` prints the
   numbers, and `scripts/save.sh` saves an image with the translated program
   in it, so that running it again does not translate again.
+- Running a program without the translator: `scripts/method-file-write.sh`
+  writes a translated program to a method file, and
+  `scripts/method-file-image.sh` loads that file into Pharo's minimal image,
+  which has no FFI and nothing of LLVM, and saves it. The loader
+  (`LLVM2Pharo-Loader`) needs no compiler; it checks the file and names what
+  is wrong with one it cannot load. The format is described in the class
+  comment of `L2PMethodFileFormat`, and the reasons in the decision
+  [The method file](https://github.com/linux-pharo/linux-pharo/blob/main/docs/decisions/0016-the-method-file.md).
 - Counting what a set of bitcode files needs and what of it is missing
   (`scripts/census.sh`), and comparing any translated program with a
   reference run (`scripts/compare.sh`). The count is how the next thing to
@@ -78,10 +86,17 @@ as it happens, including what does not work yet and what was tried and dropped.
   the time goes and what is planned:
   [performance](https://github.com/linux-pharo/linux-pharo/blob/main/docs/design/performance.md).
 - Linking several modules, and laying out a kernel image.
-- The file format that carries translated methods from the tool image to the
-  image that runs them (see the decision
-  [Two images](https://github.com/linux-pharo/linux-pharo/blob/main/docs/decisions/0003-two-images.md)). Methods currently run in
-  the image that translated them.
+- Running a kernel in the minimal image. A program that stores a 64-bit
+  value outside the SmallInteger range fails there: the VM's store
+  primitives reject such a value, and Pharo's fallback needs the FFI, which
+  the minimal image does not have. In the kernel's `lib/` check, 15,949 of
+  the 17,000 calls agree with the reference in the minimal image (all of
+  them do in the full image).
+- Executables for user space: a method file is a whole program at fixed
+  addresses. A file whose data is placed when it is loaded (kind 1 in the
+  header) is set aside and not designed.
+- Code for the instruction sets the project adds to the VM: a method file
+  can carry it beside the portable code, but nothing emits it yet.
 
 ## Scope
 
@@ -163,10 +178,12 @@ translator reads 64 bits as two halves.
 | `src/LLVM2Pharo-IR` | The module as Pharo objects, and the bitcode reader |
 | `src/LLVM2Pharo-Compiler` | Functions to methods; globals and function numbers to a memory image |
 | `src/LLVM2Pharo-Runtime` | The class translated methods are installed in; needs no FFI |
+| `src/LLVM2Pharo-Loader` | The method file's format and its loader; needs the runtime only, and runs in a minimal image |
+| `src/LLVM2Pharo-MethodFile` | The writer of method files |
 | `src/LLVM2Pharo-Tests` | SUnit tests |
 | `tests/c` | C sources the tests are built from, and which functions to compare |
 | `tests/reference` | The reference run: the WebAssembly build of a test program, driven by node |
-| `scripts` | One command per task: `get-vm.sh`, `get-image.sh`, `test.sh`, `listing.sh`, `census.sh` (count what bitcode files need), `compare.sh` (translate a program and compare it with a reference run), `report.sh` (translate a whole program without running it and print the numbers), `save.sh` (translate once and save an image that holds the program), `measure.sh`, `breakdown.sh` (what single operations cost), `jit-code.sh` (the machine code the JIT wrote), and `normalize.sh` (rewrite `src/` the way Pharo writes Tonel) |
+| `scripts` | One command per task: `get-vm.sh`, `get-image.sh`, `test.sh`, `listing.sh`, `census.sh` (count what bitcode files need), `compare.sh` (translate a program and compare it with a reference run), `report.sh` (translate a whole program without running it and print the numbers), `save.sh` (translate once and save an image that holds the program), `method-file-write.sh` (translate and write a method file), `get-minimal-image.sh` and `method-file-image.sh` (make an image that only runs the program in a method file), `method-file-compare.sh` (compare a program kept in an image with a reference run), `measure.sh`, `breakdown.sh` (what single operations cost), `jit-code.sh` (the machine code the JIT wrote), and `normalize.sh` (rewrite `src/` the way Pharo writes Tonel) |
 
 ## Documentation
 
