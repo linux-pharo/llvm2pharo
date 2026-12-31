@@ -8,11 +8,13 @@ The header is six numbers of four bytes each, low byte first, at fixed places, s
 	 0   the letters LPMF
 	 4   the version of the format
 	 8   the kind of file. 0: a whole program with a linear memory of its own, in which every
-	     address is fixed. 1 is set aside for an executable whose data is placed where the
-	     loader is told to; no writer makes one yet and the loader refuses it
+	     address is fixed. 1: a program that can be placed, such as an executable: its
+	     methods hold no address of its data, which is put wherever whoever loads it says,
+	     for every running copy anew (L2PMachine class>>placeDataIn:at:)
 	12   the size in bytes of the linear memory (kind 0), or of the program's data (kind 1)
 	16   the alignment that data needs (kind 1); 0 for kind 0
-	20   0, for later use
+	20   the address the data was laid out at (kind 1): what the addresses in MEMO and RELO
+	     count from, and what a method adds the base of a running copy to; 0 for kind 0
 
 After the header, all numbers are unsigned and written seven bits to a byte, low bits first, with the top bit set on every byte but the last (LEB128). A string is its length in bytes followed by UTF-8. A section is a tag of four ASCII letters, the length of its content in bytes, and the content. A reader that meets a tag it does not know stops and names it, unless the tag begins with a lower-case letter: such a section may be skipped.
 
@@ -20,6 +22,10 @@ After the header, all numbers are unsigned and written seven bits to a byte, low
 	MACH   the name of the class the program expects above it
 	NEED   the selectors that class must understand, each with what it stands for
 	MEMO   the bytes of the linear memory that are not zero: runs of (address, length, bytes)
+	RELO   only in kind 1: where the data holds addresses of the program's own data, which
+	       whoever places the data adds to how far it moved. The number of such 32-bit
+	       words, then their addresses in rising order, the first as it is and every
+	       other as the distance from the one before
 	FUNC   the function table: the selector of function number 1, 2, 3, ...; an empty one
 	       for a number that has no function
 	NAME   for every function with a name in the source: the name, its selector, and the widths
@@ -89,6 +95,13 @@ L2PMethodFileFormat class >> infoTag [
 ]
 
 { #category : 'accessing' }
+L2PMethodFileFormat class >> kindPlaceable [
+	"A program whose data is placed when it is loaded; its methods hold no address of it."
+
+	^ 1
+]
+
+{ #category : 'accessing' }
 L2PMethodFileFormat class >> kindProgram [
 	"A whole program with its own linear memory; every address in it is fixed."
 
@@ -154,6 +167,12 @@ L2PMethodFileFormat class >> portableInstructionSet [
 	"Plain Sista V1 bytecode, as every Pharo VM runs it."
 
 	^ 'sista-v1'
+]
+
+{ #category : 'sections' }
+L2PMethodFileFormat class >> relocationsTag [
+
+	^ 'RELO'
 ]
 
 { #category : 'sections' }

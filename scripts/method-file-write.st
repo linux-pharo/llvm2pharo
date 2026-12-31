@@ -7,6 +7,8 @@ translation and the writing took, and how large the file is.
   LLVM2PHARO_PRELOAD     a .st file to evaluate first, for example to define the host class
   LLVM2PHARO_SUPERCLASS  the name of the class to put above the program (default L2PMachine)
   LLVM2PHARO_STRICT      when set, stop at the first thing that cannot be translated
+  LLVM2PHARO_PLACEABLE   when set, translate a program whose data is placed when it is loaded
+                         (L2PModuleCompiler>>relativeData:), laid out from 0; the file is of kind 1
 
 Without LLVM2PHARO_STRICT, an instruction that cannot be translated becomes a stop in its
 place, and a function that cannot be translated as a whole gets a method that fails when
@@ -20,6 +22,10 @@ compiler := L2PModuleCompiler new.
 compiler stubUnsupported: (setting value: 'LLVM2PHARO_STRICT') isNil.
 (setting value: 'LLVM2PHARO_LAYOUT') ifNotNil: [ :file | compiler layoutFile: file ].
 (setting value: 'LLVM2PHARO_MEMORY') ifNotNil: [ :bytes | compiler memorySize: bytes asInteger ].
+(setting value: 'LLVM2PHARO_PLACEABLE') ifNotNil: [
+	compiler
+		relativeData: true;
+		firstDataAddress: 0 ].
 (setting value: 'LLVM2PHARO_SUPERCLASS') ifNotNil: [ :name | compiler machineSuperclass: (Smalltalk at: name asSymbol) ].
 bitcode := environment at: 'LLVM2PHARO_BITCODE'.
 translating := [
@@ -38,7 +44,12 @@ writing := [
 	                   write: machineClass toFile: (environment at: 'LLVM2PHARO_METHOD_FILE') ] timeToRun.
 out
 	nextPutAll: 'functions   '; nextPutAll: machineClass methods size printString; lf;
-	nextPutAll: 'memory      '; nextPutAll: machineClass memorySize printString; nextPutAll: ' bytes'; lf;
+	nextPutAll: 'memory      '; nextPutAll: machineClass memorySize printString; nextPutAll: ' bytes'; lf.
+machineClass canBePlaced ifTrue: [
+	out
+		nextPutAll: 'data        '; nextPutAll: machineClass dataSize printString; nextPutAll: ' bytes, placed when loaded; ';
+		nextPutAll: machineClass dataRelocations size printString; nextPutAll: ' words of it hold addresses'; lf ].
+out
 	nextPutAll: 'translating '; nextPutAll: translating asMilliSeconds printString; nextPutAll: ' ms'; lf;
 	nextPutAll: 'writing     '; nextPutAll: writing asMilliSeconds printString; nextPutAll: ' ms'; lf;
 	nextPutAll: 'file        '; nextPutAll: size printString; nextPutAll: ' bytes'; lf.

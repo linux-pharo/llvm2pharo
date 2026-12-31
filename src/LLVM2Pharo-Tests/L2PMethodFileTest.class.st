@@ -114,6 +114,43 @@ L2PMethodFileTest >> testAProgramPlacedElsewhereKeepsItsPlace [
 ]
 
 { #category : 'tests' }
+L2PMethodFileTest >> testAProgramThatCanBePlacedTravels [
+	"A program whose methods take the addresses of its data from a base becomes a file of
+	kind 1. What loading it gives holds the same methods and knows the same about the data,
+	and two machines of the loaded class answer like the reference in one memory, their data
+	in different places. The program was laid out at 1 GiB, where these memories have nothing."
+
+	| original file loaded first second |
+	self timeLimit: 3 minutes.
+	original := L2PReferenceTest placeableClassOf: 'control'.
+	file := L2PMethodFileWriter bytesOf: original.
+	self assert: (file uint32AtOffset: 8) equals: 1.
+	self assert: (file uint32AtOffset: 12) equals: original dataSize.
+	self assert: (file uint32AtOffset: 16) equals: original dataAlignment.
+	self assert: (file uint32AtOffset: 20) equals: 16r40000000.
+	loaded := L2PMethodFileLoader loadBytes: file.
+	self assert: loaded canBePlaced.
+	self assert: loaded dataAddress equals: original dataAddress.
+	self assert: loaded dataSize equals: original dataSize.
+	self assert: loaded dataAlignment equals: original dataAlignment.
+	self assert: loaded dataRelocations equals: original dataRelocations.
+	self assert: loaded selectors asSet equals: original selectors asSet.
+	original methods do: [ :each |
+		| copy |
+		copy := loaded >> each selector.
+		self assert: copy header equals: each header.
+		self assert: copy literals equals: each literals.
+		self assert: copy bytecodes equals: each bytecodes ].
+	first := loaded newAt: 16r10000.
+	second := loaded newIn: first memory at: 16r48000.
+	(L2PReferenceTest expectedCallsOf: 'control') do: [ :each |
+		| arguments |
+		arguments := each copyFrom: 2 to: each size - 1.
+		self assert: (first call: each first withArguments: arguments) equals: each last.
+		self assert: (second call: each first withArguments: arguments) equals: each last ]
+]
+
+{ #category : 'tests' }
 L2PMethodFileTest >> testAUnknownSectionThatMayBeSkippedIsSkipped [
 
 	| loaded |
@@ -237,6 +274,26 @@ L2PMethodFileTest >> testNamesASectionItDoesNotKnow [
 ]
 
 { #category : 'tests' }
+L2PMethodFileTest >> testNamesAnAddressListedOutsideTheData [
+	"A file that says the data holds an address where there is no data would make whoever
+	places the data write outside it."
+
+	| program file |
+	program := L2PModuleCompiler new
+		           relativeData: true;
+		           firstDataAddress: 0;
+		           compile: (L2PBitcodeReader readFile: (L2PFixtures bitcodeNamed: 'basics')).
+	file := L2PMethodFileWriter bytesOf: program.
+	self assert: (L2PMethodFileLoader loadBytes: file) canBePlaced.
+	program
+		dataAddress: program dataAddress
+		size: program dataSize
+		alignment: program dataAlignment
+		relocations: program dataRelocations , { (program dataSize - 2) }.
+	self assertLoading: (L2PMethodFileWriter bytesOf: program) failsMentioning: 'outside the data'
+]
+
+{ #category : 'tests' }
 L2PMethodFileTest >> testNamesTheSelectorsTheClassAboveLacks [
 
 	| content |
@@ -285,8 +342,15 @@ L2PMethodFileTest >> testRefusesAnotherKindOfFile [
 
 	| file |
 	file := self bytes.
-	file at: 9 put: 1.
-	self assertLoading: (self withEnd: (file allButLast: 9)) failsMentioning: 'kind 1'
+	file at: 9 put: 2.
+	self assertLoading: (self withEnd: (file allButLast: 9)) failsMentioning: 'kind 2'
+]
+
+{ #category : 'tests' }
+L2PMethodFileTest >> testRefusesTheListOfAddressesInAWholeProgram [
+	"Only a program whose data is placed says where its data holds addresses."
+
+	self assertLoading: (self bytesWithSection: 'RELO' content: #[ 0 ]) failsMentioning: 'RELO'
 ]
 
 { #category : 'tests' }

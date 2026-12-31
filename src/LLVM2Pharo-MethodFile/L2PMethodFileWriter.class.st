@@ -3,6 +3,8 @@ I write a translated program, a subclass of L2PMachine as L2PModuleCompiler make
 
 	L2PMethodFileWriter write: machineClass toFile: 'program.lpmf'
 
+A program that can be placed (L2PMachine class>>canBePlaced) becomes a file of kind 1, which also says where its data was laid out, what room it takes and which words of it hold addresses; any other a file of kind 0.
+
 What I write is what the class holds: its methods, the linear memory as it is before the program runs, the function table, the names and signatures of the functions, and the selectors the program needs from the class above it. Nothing is translated again and nothing is guessed: a method I cannot describe in the format (it has a literal of a kind the format does not have, or keeps more than its selector where a method keeps its selector) makes me stop with an L2PMethodFileError that names the method.
 
 information: adds pairs of strings that say where the file comes from. They are for people; the loader keeps them and does not act on them.
@@ -40,14 +42,22 @@ L2PMethodFileWriter >> bytesOf: aMachineClass [
 	stream := WriteStream on: (ByteArray new: 65536).
 	stream nextPutAll: L2PMethodFileFormat magic asByteArray.
 	self putHeaderNumber: L2PMethodFileFormat version.
-	self putHeaderNumber: L2PMethodFileFormat kindProgram.
-	self putHeaderNumber: machineClass memorySize.
-	self putHeaderNumber: 0.
-	self putHeaderNumber: 0.
+	self canBePlaced
+		ifTrue: [
+			self putHeaderNumber: L2PMethodFileFormat kindPlaceable.
+			self putHeaderNumber: machineClass dataSize.
+			self putHeaderNumber: machineClass dataAlignment.
+			self putHeaderNumber: machineClass dataAddress ]
+		ifFalse: [
+			self putHeaderNumber: L2PMethodFileFormat kindProgram.
+			self putHeaderNumber: machineClass memorySize.
+			self putHeaderNumber: 0.
+			self putHeaderNumber: 0 ].
 	self section: L2PMethodFileFormat infoTag do: [ self putInformation ].
 	self section: L2PMethodFileFormat machineTag do: [ self putMachine ].
 	self section: L2PMethodFileFormat requiredSelectorsTag do: [ self putRequiredSelectors ].
 	self section: L2PMethodFileFormat memoryTag do: [ self putMemory ].
+	self canBePlaced ifTrue: [ self section: L2PMethodFileFormat relocationsTag do: [ self putRelocations ] ].
 	self section: L2PMethodFileFormat functionTableTag do: [ self putFunctionTable ].
 	self section: L2PMethodFileFormat namesTag do: [ self putNames ].
 	self section: L2PMethodFileFormat codeTag do: [ self putPortableCode ].
@@ -56,6 +66,14 @@ L2PMethodFileWriter >> bytesOf: aMachineClass [
 	self putNumber: 4.
 	3 to: 0 by: -1 do: [ :index | stream nextPut: ((checksum bitShift: index * -8) bitAnd: 255) ].
 	^ stream contents
+]
+
+{ #category : 'private' }
+L2PMethodFileWriter >> canBePlaced [
+	"Whether the program's data can be placed, which makes the file one of kind 1. A machine
+	class made by an older translator cannot say."
+
+	^ (machineClass respondsTo: #canBePlaced) and: [ machineClass canBePlaced ]
 ]
 
 { #category : 'private' }
@@ -251,6 +269,19 @@ L2PMethodFileWriter >> putPortableCode [
 	self putString: L2PMethodFileFormat portableInstructionSet.
 	self putNumber: methods size.
 	methods do: [ :each | self putMethod: each ]
+]
+
+{ #category : 'sections' }
+L2PMethodFileWriter >> putRelocations [
+	"The addresses of the words that hold addresses, each as the distance from the one before."
+
+	| last |
+	self putNumber: machineClass dataRelocations size.
+	last := 0.
+	machineClass dataRelocations do: [ :each |
+		each >= last ifFalse: [ ^ self fail: 'the addresses of the words that hold addresses are not in rising order' ].
+		self putNumber: each - last.
+		last := each ]
 ]
 
 { #category : 'sections' }

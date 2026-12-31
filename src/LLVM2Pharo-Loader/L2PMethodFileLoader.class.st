@@ -6,6 +6,8 @@ I read a method file (see L2PMethodFileFormat) and answer the program in it: a n
 
 I need no compiler, no FFI and no LLVM, only L2PMachine, so I run in a minimal Pharo image.
 
+A file of kind 1 gives a program that can be placed: its class says where its data was laid out, what room it takes and which words of it hold addresses (L2PMachine class>>placeDataIn:at:), and newAt: or whoever owns a memory decides where the data of each running copy goes.
+
 When a file cannot be loaded I signal L2PMethodFileError and say why: it is not a method file, it was written in a newer version of the format, it ends too early (in which section), its checksum does not match, it has a section I do not know, a method in it cannot be a method (which one), or the class above the program does not understand a selector the program needs (which ones, and what each stands for).
 
 acceptMissingSelectors: true loads a program although the class above it lacks some of what it needs, for looking at a program that is not going to run; missingSelectors then lists them.
@@ -33,7 +35,11 @@ Class {
 		'information',
 		'skippedInstructionSets',
 		'acceptMissingSelectors',
-		'missingSelectors'
+		'missingSelectors',
+		'kind',
+		'dataAlignment',
+		'dataAddress',
+		'relocations'
 	],
 	#category : 'LLVM2Pharo-Loader',
 	#package : 'LLVM2Pharo-Loader'
@@ -81,6 +87,7 @@ L2PMethodFileLoader >> buildClass [
 	| machineClass |
 	machineClass := self superclassToUse newAnonymousSubclass.
 	self buildMemoryOf: machineClass.
+	self isPlaceable ifTrue: [ self buildPlacementOf: machineClass ].
 	machineClass
 		functionSelectors: functionTable;
 		selectorsByName: selectorsByName;
@@ -96,15 +103,23 @@ L2PMethodFileLoader >> buildClass [
 { #category : 'building' }
 L2PMethodFileLoader >> buildMemoryOf: aMachineClass [
 	"The class keeps the bytes from the first run to the end of the last one, and the size of
-	the whole memory; the rest starts as zeros (L2PMachine class>>newMemory)."
+	the whole memory; the rest starts as zeros (L2PMachine class>>newMemory). The data of a
+	program that can be placed is all the file knows of a memory: such a class gets the
+	size of a memory that holds the data in its lower half, for a copy that runs alone."
 
-	| first last memory |
-	first := memoryRuns inject: memorySize into: [ :lowest :each | lowest min: each first ].
-	last := memoryRuns inject: first into: [ :highest :each | highest max: each first + each second ].
-	last <= memorySize ifFalse: [
-		^ self fail:
-			  'the memory has bytes up to address ' , last printString , ' but is said to be ' , memorySize printString
-			  , ' bytes large' ].
+	| lowest highest first last memory |
+	lowest := self isPlaceable ifTrue: [ dataAddress ] ifFalse: [ 0 ].
+	highest := self isPlaceable ifTrue: [ dataAddress + memorySize ] ifFalse: [ memorySize ].
+	first := memoryRuns inject: highest into: [ :least :each | least min: each first ].
+	last := memoryRuns inject: first into: [ :most :each | most max: each first + each second ].
+	(first >= lowest and: [ last <= highest ]) ifFalse: [
+		^ self fail: (self isPlaceable
+				   ifTrue: [
+					   'the data has bytes from address ' , first printString , ' up to ' , last printString , ' but is said to be laid out from '
+					   , lowest printString , ' up to ' , highest printString ]
+				   ifFalse: [
+					   'the memory has bytes up to address ' , last printString , ' but is said to be ' , memorySize printString
+					   , ' bytes large' ]) ].
 	memory := ByteArray new: last - first.
 	memoryRuns do: [ :each |
 		memory
@@ -115,7 +130,13 @@ L2PMethodFileLoader >> buildMemoryOf: aMachineClass [
 	aMachineClass
 		initialMemory: memory;
 		initialMemoryAddress: first;
-		memorySize: memorySize
+		memorySize: (self isPlaceable
+				 ifTrue: [
+					 | size |
+					 size := 1024 * 1024.
+					 [ memorySize > (size // 2) ] whileTrue: [ size := size * 2 ].
+					 size ]
+				 ifFalse: [ memorySize ])
 ]
 
 { #category : 'building' }
@@ -139,6 +160,25 @@ L2PMethodFileLoader >> buildMethod: aSelector arguments: argumentCount temporari
 	^ method
 ]
 
+{ #category : 'building' }
+L2PMethodFileLoader >> buildPlacementOf: aMachineClass [
+	"What the class of a program that can be placed knows about its data. Every listed word
+	must lie in the data."
+
+	relocations ifNil: [ ^ self fail: 'the file is of the kind whose data is placed and has no ' , L2PMethodFileFormat relocationsTag , ' section' ].
+	relocations do: [ :each |
+		(each >= dataAddress and: [ each + 4 <= (dataAddress + memorySize) ]) ifFalse: [
+			^ self fail:
+				  'the file says that the data holds an address at ' , each printString , ', which is outside the data (from '
+				  , dataAddress printString , ', ' , memorySize printString , ' bytes)' ] ].
+	dataAlignment >= 1 ifFalse: [ ^ self fail: 'the alignment of the data is said to be ' , dataAlignment printString ].
+	aMachineClass
+		dataAddress: dataAddress
+		size: memorySize
+		alignment: dataAlignment
+		relocations: relocations
+]
+
 { #category : 'checking' }
 L2PMethodFileLoader >> checkChecksum [
 	"The last section is END. with four bytes: the checksum of everything before it."
@@ -160,7 +200,7 @@ L2PMethodFileLoader >> checkChecksum [
 { #category : 'checking' }
 L2PMethodFileLoader >> checkHeader [
 
-	| version kind |
+	| version |
 	(bytes size >= 4 and: [ (bytes copyFrom: 1 to: 4) asString = L2PMethodFileFormat magic ]) ifFalse: [
 		^ self fail: 'this is not a method file (it does not begin with ' , L2PMethodFileFormat magic , ')' ].
 	bytes size >= L2PMethodFileFormat headerSize ifFalse: [ ^ self fail: 'the file ends inside its header; it is incomplete' ].
@@ -170,11 +210,14 @@ L2PMethodFileLoader >> checkHeader [
 			  'the file is in version ' , version printString , ' of the format; this loader reads version '
 			  , L2PMethodFileFormat version printString ].
 	kind := self headerNumberAt: 8.
-	kind = L2PMethodFileFormat kindProgram ifFalse: [
+	(kind = L2PMethodFileFormat kindProgram or: [ kind = L2PMethodFileFormat kindPlaceable ]) ifFalse: [
 		^ self fail:
 			  'the file is of kind ' , kind printString , '; this loader reads kind ' , L2PMethodFileFormat kindProgram printString
-			  , ', a whole program with its own memory' ].
+			  , ', a whole program with its own memory, and kind ' , L2PMethodFileFormat kindPlaceable printString
+			  , ', a program whose data is placed when it is loaded' ].
 	memorySize := self headerNumberAt: 12.
+	dataAlignment := self headerNumberAt: 16.
+	dataAddress := self headerNumberAt: 20.
 	position := L2PMethodFileFormat headerSize + 1.
 	limit := bytes size
 ]
@@ -269,6 +312,13 @@ L2PMethodFileLoader >> instructionSets: aCollectionOfNames [
 	replaces the portable code of the same method."
 
 	instructionSets := aCollectionOfNames
+]
+
+{ #category : 'testing' }
+L2PMethodFileLoader >> isPlaceable [
+	"Whether the file is of the kind whose data is placed when it is loaded."
+
+	^ kind = L2PMethodFileFormat kindPlaceable
 ]
 
 { #category : 'loading' }
@@ -440,6 +490,17 @@ L2PMethodFileLoader >> readNames [
 ]
 
 { #category : 'reading' }
+L2PMethodFileLoader >> readRelocations [
+
+	| last |
+	self isPlaceable ifFalse: [
+		^ self fail: 'the file has a ' , L2PMethodFileFormat relocationsTag , ' section, which only a file of kind '
+			  , L2PMethodFileFormat kindPlaceable printString , ' has' ].
+	last := 0.
+	relocations := (1 to: self nextNumber) collect: [ :each | last := last + self nextNumber ]
+]
+
+{ #category : 'reading' }
 L2PMethodFileLoader >> readRequiredSelectors [
 
 	self nextNumber timesRepeat: [
@@ -473,6 +534,7 @@ L2PMethodFileLoader >> readSection [
 							tag = L2PMethodFileFormat memoryTag
 								ifTrue: [ self readMemory ]
 								ifFalse: [
+									tag = L2PMethodFileFormat relocationsTag ifTrue: [ self readRelocations ] ifFalse: [
 									tag = L2PMethodFileFormat functionTableTag
 										ifTrue: [ self readFunctionTable ]
 										ifFalse: [
@@ -481,7 +543,7 @@ L2PMethodFileLoader >> readSection [
 												ifFalse: [
 													tag = L2PMethodFileFormat codeTag
 														ifTrue: [ self readCode ]
-														ifFalse: [ known := false ] ] ] ] ] ] ].
+														ifFalse: [ known := false ] ] ] ] ] ] ] ].
 	known ifFalse: [
 		tag first isLowercase ifFalse: [
 			^ self fail: 'the file has a section this loader does not know, ' , tag , ', and it is not one that may be skipped' ].

@@ -66,6 +66,18 @@ as it happens, including what does not work yet and what was tried and dropped.
   one (`L2PMemoryBackend`). The format is described in the class
   comment of `L2PMethodFileFormat`, and the reasons in the decision
   [The method file](https://github.com/linux-pharo/linux-pharo/blob/main/docs/decisions/0016-the-method-file.md).
+- Programs that can be placed (`L2PModuleCompiler>>relativeData:`): the
+  methods hold no address of a global. Where a function names one, its
+  method adds a base, a variable of the running machine, to the address the
+  global was laid out at, and the class lists the words of the initial data
+  that hold such addresses. One class then serves every running copy,
+  wherever its globals are, and several copies in one memory
+  (`L2PMachine class>>newAt:`, `placeDataIn:at:`). Such a program is
+  written as a method file of kind 1, which is what an executable for user
+  space is. A program that has its memory to itself, like the kernel, is
+  translated as before, with its addresses in the methods. The reasons are
+  in the decision
+  [User programs as method files](https://github.com/linux-pharo/linux-pharo/blob/main/docs/decisions/0021-programs-as-method-files.md).
 - Counting what a set of bitcode files needs and what of it is missing
   (`scripts/census.sh`), and comparing any translated program with a
   reference run (`scripts/compare.sh`). The count is how the next thing to
@@ -103,9 +115,6 @@ as it happens, including what does not work yet and what was tried and dropped.
 - Booting a kernel in the minimal image. The kernel's `lib/` check gives
   the reference's answer for all 17,000 calls there, as in the full image,
   but the boot of a kernel has not been compared between the two images.
-- Executables for user space: a method file is a whole program at fixed
-  addresses. A file whose data is placed when it is loaded (kind 1 in the
-  header) is set aside and not designed.
 - Code for the instruction sets the project adds to the VM: a method file
   can carry it beside the portable code, but nothing emits it yet.
 
