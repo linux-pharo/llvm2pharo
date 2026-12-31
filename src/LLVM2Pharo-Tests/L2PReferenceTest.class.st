@@ -5,7 +5,7 @@ Class {
 	#name : 'L2PReferenceTest',
 	#superclass : 'TestCase',
 	#classInstVars : [
-		'machineClass',
+		'machineClasses',
 		'expectedCalls'
 	],
 	#category : 'LLVM2Pharo-Tests',
@@ -13,32 +13,47 @@ Class {
 }
 
 { #category : 'fixtures' }
-L2PReferenceTest class >> expectedCalls [
+L2PReferenceTest class >> expectedCallsOf: aProgramName [
 
-	^ expectedCalls ifNil: [ expectedCalls := L2PFixtures expectedCallsNamed: 'basics' ]
+	^ (expectedCalls ifNil: [ expectedCalls := Dictionary new ])
+		  at: aProgramName
+		  ifAbsentPut: [ L2PFixtures expectedCallsNamed: aProgramName ]
 ]
 
 { #category : 'fixtures' }
 L2PReferenceTest class >> machineClass [
-	"Translating once is enough for all tests of this class."
 
-	^ machineClass ifNil: [
-		  machineClass := L2PModuleCompiler compileFile: (L2PFixtures bitcodeNamed: 'basics') ]
+	^ self machineClassOf: 'basics'
+]
+
+{ #category : 'fixtures' }
+L2PReferenceTest class >> machineClassOf: aProgramName [
+	"Translating a program once is enough for all tests of this class."
+
+	^ (machineClasses ifNil: [ machineClasses := Dictionary new ])
+		  at: aProgramName
+		  ifAbsentPut: [ L2PModuleCompiler compileFile: (L2PFixtures bitcodeNamed: aProgramName) ]
 ]
 
 { #category : 'fixtures' }
 L2PReferenceTest class >> reset [
 
-	machineClass := nil.
+	machineClasses := nil.
 	expectedCalls := nil
 ]
 
 { #category : 'asserting' }
 L2PReferenceTest >> assertSameAsReference: aFunctionName [
 
+	self assertSameAsReference: aFunctionName in: 'basics'
+]
+
+{ #category : 'asserting' }
+L2PReferenceTest >> assertSameAsReference: aFunctionName in: aProgramName [
+
 	| machine calls mismatches |
-	machine := self class machineClass new.
-	calls := self class expectedCalls select: [ :each | each first = aFunctionName ].
+	machine := (self class machineClassOf: aProgramName) new.
+	calls := (self class expectedCallsOf: aProgramName) select: [ :each | each first = aFunctionName ].
 	self assert: calls size >= 1000 description: 'Expected at least 1000 reference calls of ' , aFunctionName.
 	mismatches := calls reject: [ :each |
 		              (machine call: aFunctionName withArguments: (each copyFrom: 2 to: each size - 1)) = each last ].
@@ -51,6 +66,12 @@ L2PReferenceTest >> assertSameAsReference: aFunctionName [
 			, ' differ from the reference; first: arguments ' , (first copyFrom: 2 to: first size - 1) printString
 			, ' expected ' , first last printString , ' got '
 			, (machine call: aFunctionName withArguments: (first copyFrom: 2 to: first size - 1)) printString ]
+]
+
+{ #category : 'tests' }
+L2PReferenceTest >> testBytesInMemory [
+
+	self assertSameAsReference: 'bytes' in: 'control'
 ]
 
 { #category : 'tests' }
@@ -72,7 +93,25 @@ L2PReferenceTest >> testMultiply64 [
 ]
 
 { #category : 'tests' }
+L2PReferenceTest >> testShiftsByAVariableAmount [
+
+	self assertSameAsReference: 'shifts' in: 'control'
+]
+
+{ #category : 'tests' }
+L2PReferenceTest >> testSignedAndWide [
+
+	self assertSameAsReference: 'wide' in: 'control'
+]
+
+{ #category : 'tests' }
 L2PReferenceTest >> testStructPointer [
 
 	self assertSameAsReference: 'struct_ptr'
+]
+
+{ #category : 'tests' }
+L2PReferenceTest >> testSwitchAndSignedArithmetic [
+
+	self assertSameAsReference: 'classify' in: 'control'
 ]
