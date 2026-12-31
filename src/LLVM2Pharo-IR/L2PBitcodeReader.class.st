@@ -129,6 +129,7 @@ L2PBitcodeReader >> declareFunction: aRef [
 	function
 		name: (llvm valueName: aRef);
 		type: (self typeAt: (llvm typeOf: aRef));
+		isVariadic: (llvm isFunctionVarArg: (llvm globalValueType: aRef)) ~= 0;
 		returnType: (self typeAt: (llvm returnType: (llvm globalValueType: aRef))).
 	0 to: (llvm countParams: aRef) - 1 do: [ :index |
 		| parameterRef parameter |
@@ -204,6 +205,10 @@ L2PBitcodeReader >> fill: anInstruction from: aRef [
 				 values at: (llvm basicBlockAsValue: (llvm incomingBlock: aRef at: index)) ]) asArray.
 		^ self ].
 	opcode == #call ifTrue: [
+		| functionType |
+		functionType := llvm calledFunctionType: aRef.
+		(llvm isFunctionVarArg: functionType) ~= 0 ifTrue: [
+			anInstruction fixedArgumentCount: (llvm countParamTypes: functionType) ].
 		anInstruction callee: (self valueAt: (llvm calledValue: aRef)).
 		anInstruction operands: ((0 to: (llvm numArgOperands: aRef) - 1) collect: [ :index | self valueAt: (llvm operand: index of: aRef) ]) asArray.
 		^ self ].

@@ -41,6 +41,16 @@ L2PModuleCompiler >> addressOf: aValue [
 ]
 
 { #category : 'linking' }
+L2PModuleCompiler >> argumentCountOf: aFunction [
+	"A variadic function takes one more argument than it declares: the address of the
+	undeclared ones, which the caller has written to the C stack."
+
+	^ aFunction parameters size + (aFunction isVariadic
+		   ifTrue: [ 1 ]
+		   ifFalse: [ 0 ])
+]
+
+{ #category : 'linking' }
 L2PModuleCompiler >> assignFunctionNumbers [
 	"Intrinsics are expanded in place and never called, so they get no number."
 
@@ -136,7 +146,7 @@ L2PModuleCompiler >> memorySize: anInteger [
 
 { #category : 'linking' }
 L2PModuleCompiler >> newSelectorFor: aFunction [
-	"fn_<name>, then one keyword part per argument: fn_add, fn_add:, fn_add:_:.
+	"fn_<name>, then one keyword part per argument: fn_add, fn_add:, fn_add:_:. (See argumentCountOf:.)
 	The prefix keeps a C function called size or error: away from the methods of Object."
 
 	| base selector |
@@ -146,9 +156,9 @@ L2PModuleCompiler >> newSelectorFor: aFunction [
 			         ifFalse: [ $_ ] ]).
 	[ selectors values anySatisfy: [ :each | (each copyUpTo: $:) = base ] ] whileTrue: [ base := base , '_' ].
 	selector := base.
-	aFunction parameters ifNotEmpty: [ :parameters |
+	(self argumentCountOf: aFunction) > 0 ifTrue: [
 		selector := selector , ':'.
-		parameters size - 1 timesRepeat: [ selector := selector , '_:' ] ].
+		(self argumentCountOf: aFunction) - 1 timesRepeat: [ selector := selector , '_:' ] ].
 	^ selector asSymbol
 ]
 

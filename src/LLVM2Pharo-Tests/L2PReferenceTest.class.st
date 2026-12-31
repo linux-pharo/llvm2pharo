@@ -115,3 +115,9 @@ L2PReferenceTest >> testSwitchAndSignedArithmetic [
 
 	self assertSameAsReference: 'classify' in: 'control'
 ]
+
+{ #category : 'tests' }
+L2PReferenceTest >> testVariableArguments [
+
+	self assertSameAsReference: 'variadic' in: 'control'
+]

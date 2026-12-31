@@ -121,6 +121,12 @@ L2PLibLLVM >> basicBlockAsValue: aBlock [
 ]
 
 { #category : 'instructions' }
+L2PLibLLVM >> calledFunctionType: aCall [
+
+	^ self ffiCall: #( ulong LLVMGetCalledFunctionType ( ulong aCall ) )
+]
+
+{ #category : 'instructions' }
 L2PLibLLVM >> calledValue: aCall [
 
 	^ self ffiCall: #( ulong LLVMGetCalledValue ( ulong aCall ) )
@@ -172,6 +178,12 @@ L2PLibLLVM >> countBasicBlocks: aFunction [
 L2PLibLLVM >> countIncoming: aPhi [
 
 	^ self ffiCall: #( uint LLVMCountIncoming ( ulong aPhi ) )
+]
+
+{ #category : 'types' }
+L2PLibLLVM >> countParamTypes: aFunctionType [
+
+	^ self ffiCall: #( uint LLVMCountParamTypes ( ulong aFunctionType ) )
 ]
 
 { #category : 'functions' }
@@ -307,6 +319,12 @@ L2PLibLLVM >> intTypeWidth: aType [
 L2PLibLLVM >> isDeclaration: aGlobal [
 
 	^ self ffiCall: #( int LLVMIsDeclaration ( ulong aGlobal ) )
+]
+
+{ #category : 'types' }
+L2PLibLLVM >> isFunctionVarArg: aFunctionType [
+
+	^ self ffiCall: #( int LLVMIsFunctionVarArg ( ulong aFunctionType ) )
 ]
 
 { #category : 'values' }

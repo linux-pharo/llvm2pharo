@@ -7,7 +7,7 @@ How a function maps to a method:
 - A pointer is an integer: an offset into the machine's memory (a ByteArray, instance variable 1). load and store are the ByteArray's uintNAtOffset: primitives.
 - A basic block is a label, a branch is a jump. Sista V1 has conditional jumps forwards only, so a conditional branch is a conditional jump over an unconditional one.
 - A phi is assigned on the edges: before jumping into a block, the values for its phis are pushed and then stored, so that they are read before any of them is overwritten.
-- A call is a send to self. An indirect call looks the selector up in the function table (instance variable 3) and uses perform:.
+- A call is a send to self. An indirect call looks the selector up in the function table (instance variable 3) and uses perform:. The undeclared arguments of a variadic call go to the C stack, and their address is one more argument.
 - An alloca takes space from the C stack in memory (stack pointer, instance variable 2). The stack pointer is saved on entry and put back before every return.
 
 I implement the instructions that the code this project targets really contains, and nothing ahead of need. What to add next is chosen by counting (scripts/census.sh). For anything else I tell the module compiler what I met and go on, so that it can report every case at once; the method I answer is then not installed.
@@ -49,7 +49,7 @@ L2PFunctionCompiler >> compile: aFunction for: aModuleCompiler [
 	function := aFunction.
 	linker := aModuleCompiler.
 	builder := OCIRBuilder new.
-	builder numArgs: function parameters size.
+	builder numArgs: (linker argumentCountOf: function).
 	self declareTemps ifFalse: [ ^ nil ].
 	self countBackJumps.
 	usesStack ifTrue: [
@@ -92,11 +92,12 @@ L2PFunctionCompiler >> declareTemps [
 
 	| allocator needed |
 	function parameters do: [ :each | self declareTempFor: each ].
+	function isVariadic ifTrue: [ builder addTemp: self variableArgumentsTemp ].
 	usesStack := function instructions anySatisfy: [ :each | each opcode == #alloca ].
 	usesStack ifTrue: [ builder addTemp: self savedStackPointerTemp ].
 	allocator := L2PTempAllocator new.
 	allocator allocate: function.
-	needed := function parameters size + allocator slotCount + (usesStack ifTrue: [ 1 ] ifFalse: [ 0 ]).
+	needed := (linker argumentCountOf: function) + allocator slotCount + (usesStack ifTrue: [ 1 ] ifFalse: [ 0 ]).
 	needed > self maxTemps ifTrue: [
 		self unsupported: 'a function with more than ' , self maxTemps printString , ' values alive at once'.
 		^ false ].
@@ -197,14 +198,16 @@ L2PFunctionCompiler >> emitCall: anInstruction [
 	| callee |
 	callee := anInstruction callee.
 	(callee isFunction and: [ callee isIntrinsic ]) ifTrue: [ ^ self emitIntrinsic: anInstruction ].
+	anInstruction fixedArgumentCount ifNotNil: [ ^ self emitVariadicCall: anInstruction ].
+	callee isFunction ifFalse: [
+		anInstruction operands size > 4 ifTrue: [
+			^ self unsupported: 'an indirect call with more than 4 arguments' ] ].
 	builder pushReceiver.
 	callee isFunction
 		ifTrue: [
 			anInstruction operands do: [ :each | self push: each ].
 			builder send: (linker selectorOf: callee) ]
 		ifFalse: [
-			anInstruction operands size > 4 ifTrue: [
-				^ self unsupported: 'an indirect call with more than 4 arguments' ].
 			builder pushInstVar: 3.
 			self push: callee.
 			builder send: #at:.
@@ -274,7 +277,8 @@ L2PFunctionCompiler >> emitIntrinsic: anInstruction [
 	| name |
 	name := anInstruction callee name.
 	(name beginsWith: 'llvm.lifetime.') ifTrue: [ ^ self ].
-	#( 'llvm.smin.' #emitSignedMinimum: 'llvm.smax.' #emitSignedMaximum: 'llvm.umin.' #emitUnsignedMinimum: 'llvm.umax.' #emitUnsignedMaximum: 'llvm.abs.' #emitAbsolute: 'llvm.usub.sat.' #emitSaturatingSubtraction: 'llvm.ssub.with.overflow.' #emitSignedSubtractionWithOverflow: 'llvm.memcpy.' #emitMemoryCopy: )
+	(name beginsWith: 'llvm.va_end') ifTrue: [ ^ self ].
+	#( 'llvm.va_start' #emitVariableArgumentsStart: 'llvm.va_copy' #emitVariableArgumentsCopy: 'llvm.ptrmask.' #emitPointerMask: 'llvm.smin.' #emitSignedMinimum: 'llvm.smax.' #emitSignedMaximum: 'llvm.umin.' #emitUnsignedMinimum: 'llvm.umax.' #emitUnsignedMaximum: 'llvm.abs.' #emitAbsolute: 'llvm.usub.sat.' #emitSaturatingSubtraction: 'llvm.ssub.with.overflow.' #emitSignedSubtractionWithOverflow: 'llvm.memcpy.' #emitMemoryCopy: )
 		pairsDo: [ :prefix :selector |
 			(name beginsWith: prefix) ifTrue: [
 				^ (anInstruction operands allSatisfy: [ :each |
@@ -351,6 +355,16 @@ L2PFunctionCompiler >> emitPhi: anInstruction [
 	"Nothing here: phis are assigned on the edges that enter the block (see jumpFrom:to:)."
 
 
+]
+
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> emitPointerMask: anInstruction [
+	"Clear bits of an address; clang uses it to align the va_list pointer."
+
+	self push: anInstruction operands first.
+	self push: anInstruction operands second.
+	builder send: #bitAnd:.
+	self storeResultOf: anInstruction
 ]
 
 { #category : 'emitting - arithmetic' }
@@ -563,6 +577,88 @@ L2PFunctionCompiler >> emitUnsignedMinimum: anInstruction [
 L2PFunctionCompiler >> emitUrem: anInstruction [
 
 	self binary: anInstruction send: #\\ wrap: nil
+]
+
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> emitVariableArgumentsCopy: anInstruction [
+	"va_copy(destination, source): a va_list is one pointer."
+
+	builder pushInstVar: 1.
+	self push: anInstruction operands first.
+	builder pushInstVar: 1.
+	self push: anInstruction operands second.
+	builder
+		send: #uint32AtOffset:;
+		send: #uint32AtOffset:put:;
+		popTop
+]
+
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> emitVariableArgumentsStart: anInstruction [
+	"va_start(list): the list starts at the address the caller passed as the last argument."
+
+	function isVariadic ifFalse: [ ^ self unsupported: 'va_start in a function that is not variadic' ].
+	builder pushInstVar: 1.
+	self push: anInstruction operands first.
+	builder
+		pushTemp: self variableArgumentsTemp;
+		send: #uint32AtOffset:put:;
+		popTop
+]
+
+{ #category : 'emitting - control' }
+L2PFunctionCompiler >> emitVariadicCall: anInstruction [
+	"The call of a function like printf. The declared arguments are passed as usual. The others
+	are written to the C stack, each at its own alignment in slots of at least 4 bytes, and
+	their address is passed as one more argument. This is the layout that the va_arg code
+	clang emits for the wasm32 triple walks through."
+
+	| fixed extra offsets size |
+	anInstruction callee isFunction ifFalse: [ ^ self unsupported: 'an indirect call of a variadic function' ].
+	fixed := anInstruction operands first: anInstruction fixedArgumentCount.
+	extra := anInstruction operands allButFirst: anInstruction fixedArgumentCount.
+	(extra allSatisfy: [ :each | (self selectorToRead: each type) notNil ]) ifFalse: [
+		^ self unsupported: 'a variable argument that is not an integer or a pointer' ].
+	size := 0.
+	offsets := extra collect: [ :each |
+		           | alignment offset |
+		           alignment := each type alignment max: 4.
+		           offset := size + alignment - 1 // alignment * alignment.
+		           size := offset + (each type byteSize + 3 // 4 * 4).
+		           offset ].
+	size := size + 15 // 16 * 16.
+	size > 0 ifTrue: [
+		builder
+			pushInstVar: 2;
+			pushLiteral: size;
+			send: #-;
+			storeInstVar: 2;
+			popTop ].
+	extra with: offsets do: [ :each :offset |
+		builder
+			pushInstVar: 1;
+			pushInstVar: 2;
+			pushLiteral: offset;
+			send: #+.
+		self push: each.
+		builder
+			send: ((self selectorToRead: each type) , 'put:') asSymbol;
+			popTop ].
+	builder pushReceiver.
+	fixed do: [ :each | self push: each ].
+	builder
+		pushInstVar: 2;
+		send: (linker selectorOf: anInstruction callee).
+	anInstruction hasResult
+		ifTrue: [ self storeResultOf: anInstruction ]
+		ifFalse: [ builder popTop ].
+	size > 0 ifTrue: [
+		builder
+			pushInstVar: 2;
+			pushLiteral: size;
+			send: #+;
+			storeInstVar: 2;
+			popTop ]
 ]
 
 { #category : 'emitting - arithmetic' }
@@ -781,6 +877,13 @@ L2PFunctionCompiler >> tempNameOfSlot: anInteger [
 L2PFunctionCompiler >> unsupported: aString [
 
 	linker noteUnsupported: aString in: function name
+]
+
+{ #category : 'compiling' }
+L2PFunctionCompiler >> variableArgumentsTemp [
+	"The extra argument of a variadic function: the address of its undeclared arguments."
+
+	^ #variableArguments
 ]
 
 { #category : 'emitting - helpers' }

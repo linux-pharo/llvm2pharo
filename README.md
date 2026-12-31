@@ -19,7 +19,7 @@ as it happens, including what does not work yet and what was tried and dropped.
   Pharo objects: globals with their initializers, functions, basic blocks,
   instructions and operands.
 - Translating functions to methods and running them in the same image.
-  Eight small C functions (`tests/c/basics.c`, `tests/c/control.c`: loops,
+  Nine small C functions (`tests/c/basics.c`, `tests/c/control.c`: loops,
   a struct on the C stack, function pointers from a table in data, 64-bit
   arithmetic, a switch, signed and unsigned comparisons, shifts) give the same
   results as a reference run for 1,000 generated inputs each. The reference
@@ -28,7 +28,8 @@ as it happens, including what does not work yet and what was tried and dropped.
   kernel's `lib/` needed, and nothing more: `add sub mul udiv sdiv urem and
   or xor shl lshr ashr`, `icmp`, `zext sext trunc ptrtoint`, `select`, `phi`,
   `br`, `switch`, `ret`, `load store getelementptr alloca`, `extractvalue`,
-  direct and indirect `call`, the intrinsics `llvm.lifetime.*`, `smin smax
+  direct, indirect and variadic `call`, the intrinsics `llvm.lifetime.*`,
+  `va_start va_end va_copy ptrmask smin smax
   umin umax abs usub.sat ssub.with.overflow memcpy`, integers up to 64 bits,
   globals initialized with integers, addresses and function pointers.
 - Values share method temporaries, so a function may have many more than 63
@@ -44,7 +45,7 @@ as it happens, including what does not work yet and what was tried and dropped.
 
 **Does not work yet**
 
-- Most of LLVM IR: variable arguments, the other memory intrinsics, 128-bit
+- Most of LLVM IR: the other memory intrinsics, 128-bit
   integers, inline assembly, and whatever else the kernel turns out to need. These are added in the order
   of how often the kernel uses them, once it can be compiled to bitcode.
 - Functions with more than 63 values alive at once.

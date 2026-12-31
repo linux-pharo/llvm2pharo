@@ -7,7 +7,8 @@ Class {
 	#instVars : [
 		'returnType',
 		'parameters',
-		'blocks'
+		'blocks',
+		'isVariadic'
 	],
 	#category : 'LLVM2Pharo-IR',
 	#package : 'LLVM2Pharo-IR'
@@ -49,6 +50,19 @@ L2PFunction >> isFunction [
 L2PFunction >> isIntrinsic [
 
 	^ name beginsWith: 'llvm.'
+]
+
+{ #category : 'testing' }
+L2PFunction >> isVariadic [
+	"Whether I take more arguments than I declare, as printf does."
+
+	^ isVariadic == true
+]
+
+{ #category : 'accessing' }
+L2PFunction >> isVariadic: aBoolean [
+
+	isVariadic := aBoolean
 ]
 
 { #category : 'accessing' }

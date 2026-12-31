@@ -6,7 +6,7 @@ What my operands hold depends on my opcode:
 - br: the condition, or nothing; `blocks` holds the target, or the true target then the false target.
 - switch: the value, then one constant per case; `blocks` holds the default target, then one target per case.
 - phi: one value per incoming edge; `blocks` holds the matching predecessor blocks.
-- call: the arguments; `callee` is the called function or, for an indirect call, the value holding its address.
+- call: the arguments; `callee` is the called function or, for an indirect call, the value holding its address. When the called function is variadic, `fixedArgumentCount` says how many of the arguments are declared ones.
 - icmp: the two values; `predicate` is #eq #ne #ugt #uge #ult #ule #sgt #sge #slt #sle.
 - load: the address. store: the value, then the address. `accessType` is the type read or written.
 - alloca: the element count; `accessType` is the element type.
@@ -27,7 +27,8 @@ Class {
 		'accessType',
 		'constantOffset',
 		'scaledIndices',
-		'indices'
+		'indices',
+		'fixedArgumentCount'
 	],
 	#category : 'LLVM2Pharo-IR',
 	#package : 'LLVM2Pharo-IR'
@@ -91,6 +92,19 @@ L2PInstruction >> constantOffset [
 L2PInstruction >> constantOffset: anInteger [
 
 	constantOffset := anInteger
+]
+
+{ #category : 'accessing' }
+L2PInstruction >> fixedArgumentCount [
+	"For a call of a variadic function: how many arguments are declared parameters. Otherwise nil."
+
+	^ fixedArgumentCount
+]
+
+{ #category : 'accessing' }
+L2PInstruction >> fixedArgumentCount: anInteger [
+
+	fixedArgumentCount := anInteger
 ]
 
 { #category : 'testing' }

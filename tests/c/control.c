@@ -98,3 +98,27 @@ int bytes(unsigned seed, unsigned stop)
 	     + scan(a.tag, a.tag + sizeof(a.tag), (unsigned char)(stop & 15))
 	     + (overflowed ? 7777 : difference & 0xff);
 }
+
+/* variable arguments: int and 64-bit values mixed, zero to three of them */
+__attribute__((noinline))
+static long long total(int count, ...)
+{
+	__builtin_va_list arguments;
+	long long sum = 0;
+	int i;
+
+	__builtin_va_start(arguments, count);
+	for (i = 0; i < count; i++) {
+		if (i & 1)
+			sum += __builtin_va_arg(arguments, long long);
+		else
+			sum += __builtin_va_arg(arguments, int);
+	}
+	__builtin_va_end(arguments);
+	return sum;
+}
+
+long long variadic(int a, long long b, int c)
+{
+	return total(3, a, b, c) + total(1, c) * 3 + total(0) + total(2, c, b);
+}
