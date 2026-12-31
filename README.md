@@ -59,7 +59,10 @@ as it happens, including what does not work yet and what was tried and dropped.
   `scripts/method-file-image.sh` loads that file into Pharo's minimal image,
   which has no FFI and nothing of LLVM, and saves it. The loader
   (`LLVM2Pharo-Loader`) needs no compiler; it checks the file and names what
-  is wrong with one it cannot load. The format is described in the class
+  is wrong with one it cannot load. The VM's primitives refuse to store a
+  64-bit value beyond the SmallInteger range and Pharo then turns to the
+  FFI, so the runtime brings a small backend of its own for images without
+  one (`L2PMemoryBackend`). The format is described in the class
   comment of `L2PMethodFileFormat`, and the reasons in the decision
   [The method file](https://github.com/linux-pharo/linux-pharo/blob/main/docs/decisions/0016-the-method-file.md).
 - Counting what a set of bitcode files needs and what of it is missing
@@ -86,12 +89,9 @@ as it happens, including what does not work yet and what was tried and dropped.
   the time goes and what is planned:
   [performance](https://github.com/linux-pharo/linux-pharo/blob/main/docs/design/performance.md).
 - Linking several modules, and laying out a kernel image.
-- Running a kernel in the minimal image. A program that stores a 64-bit
-  value outside the SmallInteger range fails there: the VM's store
-  primitives reject such a value, and Pharo's fallback needs the FFI, which
-  the minimal image does not have. In the kernel's `lib/` check, 15,949 of
-  the 17,000 calls agree with the reference in the minimal image (all of
-  them do in the full image).
+- Booting a kernel in the minimal image. The kernel's `lib/` check gives
+  the reference's answer for all 17,000 calls there, as in the full image,
+  but the boot of a kernel has not been compared between the two images.
 - Executables for user space: a method file is a whole program at fixed
   addresses. A file whose data is placed when it is loaded (kind 1 in the
   header) is set aside and not designed.
