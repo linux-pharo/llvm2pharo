@@ -17,9 +17,12 @@ time := [ :label :selector :arguments :repeats |
 time value: 'mix_loop, 255 rounds' value: #fn_mix_loop:_: value: #( 12345 255 ) value: 20000.
 time value: 'mix_loop, 0 rounds' value: #fn_mix_loop:_: value: #( 12345 0 ) value: 1000000.
 time value: 'struct_ptr' value: #fn_struct_ptr:_:_: value: #( 1000 77 513 ) value: 300000.
+"a negative balance: 64-bit values below zero"
+time value: 'struct_ptr, balance -1000' value: #fn_struct_ptr:_:_: value: #( 4294966296 77 513 ) value: 300000.
 time value: 'func_ptr' value: #fn_func_ptr:_:_: value: #( 1000 77 6 ) value: 1000000.
 time value: 'mul64, small values' value: #fn_mul64:_: value: #( 1000 77 ) value: 1000000.
-time value: 'mul64, large values' value: #fn_mul64:_: value: #( 16rFEDCBA9876543210 16r123456789ABCDEF7 ) value: 300000.
+"the methods keep 64-bit values signed: 16rFEDCBA9876543210 is -81985529216486896"
+time value: 'mul64, large values' value: #fn_mul64:_: value: #( -81985529216486896 16r123456789ABCDEF7 ) value: 300000.
 "The cost of one wrap-around, by the kind of mask: a SmallInteger for 32 bits, a LargePositiveInteger for 64."
 { ('wrap to 32 bits' -> 16rFFFFFFFF). ('wrap to 64 bits' -> 16rFFFFFFFFFFFFFFFF) } do: [ :each |
 	| mask value milliseconds empty |

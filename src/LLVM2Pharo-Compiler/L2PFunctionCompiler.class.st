@@ -3,7 +3,7 @@ I turn one L2PFunction into a CompiledMethod (Sista V1 bytecode), using OCIRBuil
 
 How a function maps to a method:
 - Every argument is a method temporary. Instruction results share the other temporaries: L2PTempAllocator gives each result a slot for as long as it is alive.
-- An integer of N bits is kept unsigned, between 0 and 2^N - 1. Arithmetic wraps with bitAnd:. Signed operations first move the value into signed range. An i1 is a Boolean.
+- An integer of up to 60 bits is kept unsigned, between 0 and 2^N - 1, and is always a SmallInteger. Arithmetic wraps with bitAnd:, and signed operations first move the value into signed range. A wider integer (i64) is kept signed, between -2^63 and 2^63 - 1: small negative numbers stay SmallIntegers, and unsigned operations first move a negative value into unsigned range. An i1 is a Boolean.
 - A pointer is an integer: an offset into the machine's memory (a ByteArray, instance variable 1). load and store are the ByteArray's uintNAtOffset: primitives.
 - A basic block is a label, a branch is a jump. Sista V1 has conditional jumps forwards only, so a conditional branch is a conditional jump over an unconditional one. Blocks are emitted in reverse postorder, not in the order of the bitcode: a loop then starts where the code before it falls into it, as in methods the Smalltalk compiler makes. A block that could only be reached by a backward jump ran wrongly under the JIT.
 - A phi is assigned on the edges: before jumping into a block, the values for its phis are pushed and then stored, so that they are read before any of them is overwritten.
@@ -130,10 +130,12 @@ L2PFunctionCompiler >> emit: anInstruction [
 
 { #category : 'emitting - intrinsics' }
 L2PFunctionCompiler >> emitAbsolute: anInstruction [
-	"The absolute value of the most negative number is 2^(N-1), which fits unsigned."
+	"The absolute value of the most negative number is 2^(N-1): it fits unsigned, and wraps
+	back to the most negative number where values are kept signed."
 
 	self pushSigned: anInstruction operands first.
 	builder send: #abs.
+	(self isWide: anInstruction type) ifTrue: [ self normalizeWide: anInstruction type ].
 	self storeResultOf: anInstruction
 ]
 
@@ -212,7 +214,7 @@ L2PFunctionCompiler >> emitByteSwap: anInstruction [
 	type := anInstruction type.
 	bytes := type bits // 8.
 	0 to: bytes - 1 do: [ :index |
-		self push: anInstruction operands first.
+		self pushUnsigned: anInstruction operands first.
 		builder
 			pushLiteral: index * -8;
 			send: #bitShift:;
@@ -221,6 +223,7 @@ L2PFunctionCompiler >> emitByteSwap: anInstruction [
 			pushLiteral: bytes - 1 - index * 8;
 			send: #bitShift:.
 		index > 0 ifTrue: [ builder send: #bitOr: ] ].
+	(self isWide: type) ifTrue: [ self normalizeWide: type ].
 	self storeResultOf: anInstruction
 ]
 
@@ -280,14 +283,14 @@ L2PFunctionCompiler >> emitFunnelShiftLeft: anInstruction [
 	| type amount |
 	type := anInstruction type.
 	amount := anInstruction operands third.
-	self push: anInstruction operands first.
-	self push: amount.
+	self pushUnsigned: anInstruction operands first.
+	self pushUnsigned: amount.
 	builder
 		pushLiteral: type bits - 1;
 		send: #bitAnd:;
 		send: #bitShift:.
-	self push: anInstruction operands second.
-	self push: amount.
+	self pushUnsigned: anInstruction operands second.
+	self pushUnsigned: amount.
 	builder
 		pushLiteral: type bits - 1;
 		send: #bitAnd:;
@@ -295,7 +298,7 @@ L2PFunctionCompiler >> emitFunnelShiftLeft: anInstruction [
 		send: #-;
 		send: #bitShift:;
 		send: #bitOr:.
-	self wrapGrownTo: type.
+	self wrapTo: type.
 	self storeResultOf: anInstruction
 ]
 
@@ -320,8 +323,8 @@ L2PFunctionCompiler >> emitGetelementptr: anInstruction [
 
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitIcmp: anInstruction [
-	"Unsigned values compare as they are. For a signed comparison both sides are first made
-	signed integers."
+	"Equality compares the values as they are kept. An ordering needs both sides read the way
+	the predicate says, signed or unsigned."
 
 	| predicate type selector |
 	predicate := anInstruction predicate.
@@ -330,9 +333,13 @@ L2PFunctionCompiler >> emitIcmp: anInstruction [
 		            at: predicate.
 	((#( #eq #ne ) includes: predicate) or: [ type isPointer or: [ self isPlainInteger: type ] ]) ifFalse: [
 		^ self unsupported: 'icmp ' , predicate , ' on ' , type printString ].
-	(#( #slt #sle #sgt #sge ) includes: predicate)
-		ifTrue: [ anInstruction operands do: [ :each | self pushSigned: each ] ]
-		ifFalse: [ anInstruction operands do: [ :each | self push: each ] ].
+	anInstruction operands do: [ :each |
+		(#( #eq #ne ) includes: predicate)
+			ifTrue: [ self push: each ]
+			ifFalse: [
+				(#( #slt #sle #sgt #sge ) includes: predicate)
+					ifTrue: [ self pushSigned: each ]
+					ifFalse: [ self pushUnsigned: each ] ] ].
 	builder send: selector.
 	self storeResultOf: anInstruction
 ]
@@ -387,6 +394,7 @@ L2PFunctionCompiler >> emitLoad: anInstruction [
 		            ifTrue: [ #uint8AtOffset: ]
 		            ifFalse: [ self selectorToRead: anInstruction accessType ].
 	selector ifNil: [ ^ self unsupported: 'a load of ' , anInstruction accessType printString ].
+	(self isWide: anInstruction accessType) ifTrue: [ ^ self emitLoadOfWide: anInstruction ].
 	builder pushInstVar: 1.
 	self push: anInstruction operands first.
 	builder send: selector.
@@ -397,14 +405,40 @@ L2PFunctionCompiler >> emitLoad: anInstruction [
 	self storeResultOf: anInstruction
 ]
 
+{ #category : 'emitting - memory' }
+L2PFunctionCompiler >> emitLoadOfWide: anInstruction [
+	"Read a 64-bit value as two halves, the high one signed: (high << 32) + low is the signed
+	value, and a SmallInteger whenever it fits. The ByteArray primitive that reads 64 bits
+	signed is not used: on the VM this was developed with (10.2.1, aarch64) it answers wrong
+	integers for values outside the SmallInteger range."
+
+	builder pushInstVar: 1.
+	self push: anInstruction operands first.
+	builder
+		pushLiteral: 4;
+		send: #+;
+		send: #int32AtOffset:;
+		pushLiteral: 32;
+		send: #bitShift:;
+		pushInstVar: 1.
+	self push: anInstruction operands first.
+	builder
+		send: #uint32AtOffset:;
+		send: #+.
+	self storeResultOf: anInstruction
+]
+
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitLshr: anInstruction [
+	"A logical shift works on the unsigned value. Shifting a wide value by zero gives the
+	unsigned value back, which may need to become signed again."
 
 	(self isPlainInteger: anInstruction type) ifFalse: [
 		^ self unsupported: 'lshr on ' , anInstruction type printString ].
-	self push: anInstruction operands first.
+	self pushUnsigned: anInstruction operands first.
 	self pushNegatedShiftAmount: anInstruction operands second.
 	builder send: #bitShift:.
+	(self isWide: anInstruction type) ifTrue: [ self normalizeWide: anInstruction type ].
 	self storeResultOf: anInstruction
 ]
 
@@ -456,8 +490,56 @@ L2PFunctionCompiler >> emitMemoryFill: anInstruction [
 
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitMul: anInstruction [
+	"The product of two 32-bit values can pass 2^60 and become a large integer before it is
+	wrapped. When both factors are below 2^30 it cannot; otherwise one factor is split into
+	16-bit halves, and every partial product stays small."
 
-	self binary: anInstruction send: #* wrap: #wrapGrownTo:
+	| type first second small split end |
+	type := anInstruction type.
+	first := anInstruction operands first.
+	second := anInstruction operands second.
+	small := [ :value | value isConstantInteger and: [ value value < (1 bitShift: 28) ] ].
+	((self isPlainInteger: type) and: [
+		 type bits > 30 and: [ (self isWide: type) not and: [ (small value: first) not and: [ (small value: second) not ] ] ] ])
+		ifFalse: [ ^ self binary: anInstruction send: #* wrap: #wrapGrownTo: ].
+	split := self newLabel.
+	end := self newLabel.
+	self push: first.
+	self push: second.
+	builder
+		send: #bitOr:;
+		pushLiteral: 16r3FFFFFFF;
+		send: #<=;
+		jumpAheadTo: split if: false.
+	self push: first.
+	self push: second.
+	builder send: #*.
+	self wrapTo: type.
+	self storeResultOf: anInstruction.
+	builder
+		jumpAheadTo: end;
+		jumpAheadTarget: split.
+	self push: first.
+	builder
+		pushLiteral: 16rFFFF;
+		send: #bitAnd:.
+	self push: second.
+	builder send: #*.
+	self push: first.
+	builder
+		pushLiteral: -16;
+		send: #bitShift:.
+	self push: second.
+	builder
+		send: #*;
+		pushLiteral: 16rFFFF;
+		send: #bitAnd:;
+		pushLiteral: 16;
+		send: #bitShift:;
+		send: #+.
+	self wrapTo: type.
+	self storeResultOf: anInstruction.
+	builder jumpAheadTarget: end
 ]
 
 { #category : 'emitting - arithmetic' }
@@ -513,12 +595,13 @@ L2PFunctionCompiler >> emitRet: anInstruction [
 L2PFunctionCompiler >> emitSaturatingSubtraction: anInstruction [
 	"Unsigned a - b, or 0 when b is larger."
 
-	self push: anInstruction operands first.
-	self push: anInstruction operands second.
+	self pushUnsigned: anInstruction operands first.
+	self pushUnsigned: anInstruction operands second.
 	builder
 		send: #-;
 		pushLiteral: 0;
 		send: #max:.
+	(self isWide: anInstruction type) ifTrue: [ self normalizeWide: anInstruction type ].
 	self storeResultOf: anInstruction
 ]
 
@@ -551,24 +634,31 @@ L2PFunctionCompiler >> emitSext: anInstruction [
 
 	| source |
 	source := anInstruction operands first.
-	source type isBoolean ifTrue: [ ^ self store: anInstruction type mask or: 0 when: source into: anInstruction ].
+	source type isBoolean ifTrue: [
+		^ self
+			  store: ((self isWide: anInstruction type)
+					   ifTrue: [ -1 ]
+					   ifFalse: [ anInstruction type mask ])
+			  or: 0
+			  when: source
+			  into: anInstruction ].
 	(self isPlainInteger: source type) ifFalse: [ ^ self unsupported: 'sext from ' , source type printString ].
 	self pushSigned: source.
-	self wrapSignedTo: anInstruction type.
+	(self isWide: anInstruction type) ifFalse: [ self wrapTo: anInstruction type ].
 	self storeResultOf: anInstruction
 ]
 
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitShl: anInstruction [
-	"By a constant: drop the bits that would leave the width before shifting, so the result
-	never grows past it. By a variable amount: shift, then wrap."
+	"Narrow, by a constant: drop the bits that would leave the width before shifting, so the
+	result never grows past it. Otherwise: shift, then wrap."
 
 	| amount type |
 	amount := anInstruction operands second.
 	type := anInstruction type.
 	(self isPlainInteger: type) ifFalse: [ ^ self unsupported: 'shl on ' , type printString ].
 	self push: anInstruction operands first.
-	amount isConstantInteger
+	(amount isConstantInteger and: [ (self isWide: type) not ])
 		ifTrue: [
 			builder
 				pushLiteral: (type mask bitShift: amount value negated);
@@ -576,7 +666,7 @@ L2PFunctionCompiler >> emitShl: anInstruction [
 				pushLiteral: amount value;
 				send: #bitShift: ]
 		ifFalse: [
-			self push: amount.
+			self pushUnsigned: amount.
 			builder send: #bitShift:.
 			self wrapGrownTo: type ].
 	self storeResultOf: anInstruction
@@ -598,7 +688,7 @@ L2PFunctionCompiler >> emitSignedMinimum: anInstruction [
 L2PFunctionCompiler >> emitSignedSubtractionWithOverflow: anInstruction [
 	"The result is a pair: the wrapped difference, and whether the true difference did not fit.
 	The pair is an Array; extractvalue reads it. The true difference is parked in the result's
-	own temporary while the pair is built."
+	own temporary while the pair is built: it did not fit when wrapping changed its signed value."
 
 	| type |
 	type := anInstruction operands first type.
@@ -607,14 +697,15 @@ L2PFunctionCompiler >> emitSignedSubtractionWithOverflow: anInstruction [
 	builder send: #-.
 	self storeKeepingResultOf: anInstruction.
 	self wrapTo: type.
-	builder
-		pushDup;
-		pushLiteral: (self halfOf: type);
-		send: #+.
-	self wrapTo: type.
-	builder
-		pushLiteral: (self halfOf: type);
-		send: #-.
+	builder pushDup.
+	(self isWide: type) ifFalse: [
+		builder
+			pushLiteral: (self halfOf: type);
+			send: #+.
+		self wrapTo: type.
+		builder
+			pushLiteral: (self halfOf: type);
+			send: #- ].
 	self pushTempOf: anInstruction.
 	builder
 		send: #~=;
@@ -715,7 +806,7 @@ L2PFunctionCompiler >> emitTrunc: anInstruction [
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitUdiv: anInstruction [
 
-	self binary: anInstruction send: #// wrap: nil
+	self unsignedBinary: anInstruction send: #//
 ]
 
 { #category : 'emitting - control' }
@@ -737,13 +828,13 @@ L2PFunctionCompiler >> emitUnsignedAdditionWithOverflow: anInstruction [
 { #category : 'emitting - intrinsics' }
 L2PFunctionCompiler >> emitUnsignedMaximum: anInstruction [
 
-	self binary: anInstruction send: #max: wrap: nil
+	self unsignedBinary: anInstruction send: #max:
 ]
 
 { #category : 'emitting - intrinsics' }
 L2PFunctionCompiler >> emitUnsignedMinimum: anInstruction [
 
-	self binary: anInstruction send: #min: wrap: nil
+	self unsignedBinary: anInstruction send: #min:
 ]
 
 { #category : 'emitting - intrinsics' }
@@ -757,8 +848,8 @@ L2PFunctionCompiler >> emitUnsignedThreeWayComparison: anInstruction [
 	"ucmp(a, b): -1, 0 or 1 as a is below, equal to or above b."
 
 	#( #> #< ) do: [ :selector |
-		self push: anInstruction operands first.
-		self push: anInstruction operands second.
+		self pushUnsigned: anInstruction operands first.
+		self pushUnsigned: anInstruction operands second.
 		builder
 			send: selector;
 			send: #asBit ].
@@ -770,7 +861,7 @@ L2PFunctionCompiler >> emitUnsignedThreeWayComparison: anInstruction [
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitUrem: anInstruction [
 
-	self binary: anInstruction send: #\\ wrap: nil
+	self unsignedBinary: anInstruction send: #\\
 ]
 
 { #category : 'emitting - intrinsics' }
@@ -900,6 +991,16 @@ L2PFunctionCompiler >> isPlainInteger: aType [
 	^ aType isInteger and: [ aType isBoolean not and: [ aType bits <= 64 ] ]
 ]
 
+{ #category : 'testing' }
+L2PFunctionCompiler >> isWide: aType [
+	"Whether values of this type are kept signed. Up to 60 bits an unsigned value is always a
+	SmallInteger. Above that, half of the unsigned range would be large integers, among them
+	every small negative number, so these types are kept signed instead: then only values
+	beyond 2^60 in either direction are large."
+
+	^ aType isInteger and: [ aType bits > 60 ]
+]
+
 { #category : 'emitting - control' }
 L2PFunctionCompiler >> jumpFrom: aBlock to: aTarget [
 
@@ -949,6 +1050,34 @@ L2PFunctionCompiler >> newLabel [
 	^ ('label' , labelCount printString) asSymbol
 ]
 
+{ #category : 'emitting - helpers' }
+L2PFunctionCompiler >> normalizeWide: aType [
+	"Bring the integer on the stack into the signed range of a wide type. A SmallInteger is
+	always in range, and checking that takes two comparisons of small integers; only a large
+	integer goes through ((v + half) wrapped) - half."
+
+	| slow done |
+	slow := self newLabel.
+	done := self newLabel.
+	builder
+		pushDup;
+		pushLiteral: SmallInteger maxVal;
+		send: #<=;
+		jumpAheadTo: slow if: false;
+		pushDup;
+		pushLiteral: SmallInteger minVal;
+		send: #>=;
+		jumpAheadTo: done if: true;
+		jumpAheadTarget: slow;
+		pushLiteral: (self halfOf: aType);
+		send: #+;
+		pushLiteral: aType mask;
+		send: #bitAnd:;
+		pushLiteral: (self halfOf: aType);
+		send: #-;
+		jumpAheadTarget: done
+]
+
 { #category : 'compiling' }
 L2PFunctionCompiler >> overflowVectorTemp [
 
@@ -972,11 +1101,13 @@ L2PFunctionCompiler >> phiCopiesFrom: aBlock to: aTarget [
 
 { #category : 'emitting - helpers' }
 L2PFunctionCompiler >> push: aValue [
+	"Push the value in the form its type is kept in: unsigned up to 60 bits, signed above."
 
 	(temps includesKey: aValue) ifTrue: [ ^ self pushTempOf: aValue ].
 	aValue isConstantInteger ifTrue: [
-		^ builder pushLiteral: (aValue type isBoolean
-				   ifTrue: [ aValue value = 1 ]
+		aValue type isBoolean ifTrue: [ ^ builder pushLiteral: aValue value = 1 ].
+		^ builder pushLiteral: ((self isWide: aValue type)
+				   ifTrue: [ aValue signedValue ]
 				   ifFalse: [ aValue value ]) ].
 	aValue isUndefined ifTrue: [
 		^ builder pushLiteral: (aValue type isBoolean
@@ -991,35 +1122,27 @@ L2PFunctionCompiler >> pushNegatedShiftAmount: aValue [
 
 	aValue isConstantInteger ifTrue: [ ^ builder pushLiteral: aValue value negated ].
 	builder pushLiteral: 0.
-	self push: aValue.
+	self pushUnsigned: aValue.
 	builder send: #-
 ]
 
 { #category : 'emitting - helpers' }
 L2PFunctionCompiler >> pushSigned: aValue [
-	"Push the value as a signed Smalltalk integer: ((v + half) wrapped) - half. For a type
-	wider than 60 bits that arithmetic is on large integers, so first check whether the value
-	is a SmallInteger: then it is below 2^60, not negative, and already its own signed value."
+	"Push the value as a signed Smalltalk integer. A wide value is kept that way. A narrow one
+	is kept unsigned: ((v + half) wrapped) - half."
 
-	| type done |
+	| type |
 	type := aValue type.
 	aValue isConstantInteger ifTrue: [ ^ builder pushLiteral: aValue signedValue ].
 	self push: aValue.
-	type mask isLarge ifTrue: [
-		done := self newLabel.
-		builder
-			pushDup;
-			pushLiteral: SmallInteger maxVal;
-			send: #<=;
-			jumpAheadTo: done if: true ].
+	(self isWide: type) ifTrue: [ ^ self ].
 	builder
 		pushLiteral: (self halfOf: type);
 		send: #+.
 	self wrapTo: type.
 	builder
 		pushLiteral: (self halfOf: type);
-		send: #-.
-	done ifNotNil: [ builder jumpAheadTarget: done ]
+		send: #-
 ]
 
 { #category : 'emitting - helpers' }
@@ -1032,6 +1155,27 @@ L2PFunctionCompiler >> pushTempOf: aValue [
 		ifFalse: [ builder pushTemp: name ]
 ]
 
+{ #category : 'emitting - helpers' }
+L2PFunctionCompiler >> pushUnsigned: aValue [
+	"Push the value as an unsigned Smalltalk integer. A narrow value is kept that way. A wide
+	one is kept signed; it is its own unsigned value unless it is negative, and only then is
+	the large-integer arithmetic needed."
+
+	| done |
+	aValue isConstantInteger ifTrue: [ ^ builder pushLiteral: aValue value ].
+	self push: aValue.
+	(self isWide: aValue type) ifFalse: [ ^ self ].
+	done := self newLabel.
+	builder
+		pushDup;
+		pushLiteral: 0;
+		send: #>=;
+		jumpAheadTo: done if: true;
+		pushLiteral: aValue type mask;
+		send: #bitAnd:;
+		jumpAheadTarget: done
+]
+
 { #category : 'compiling' }
 L2PFunctionCompiler >> savedStackPointerTemp [
 
@@ -1040,9 +1184,10 @@ L2PFunctionCompiler >> savedStackPointerTemp [
 
 { #category : 'emitting - helpers' }
 L2PFunctionCompiler >> selectorToRead: aType [
+	"64-bit values are read and written signed, the way they are kept."
 
 	(aType isPointer or: [ self isPlainInteger: aType ]) ifFalse: [ ^ nil ].
-	^ (Dictionary newFromPairs: #( 8 #uint8AtOffset: 16 #uint16AtOffset: 32 #uint32AtOffset: 64 #uint64AtOffset: ))
+	^ (Dictionary newFromPairs: #( 8 #uint8AtOffset: 16 #uint16AtOffset: 32 #uint32AtOffset: 64 #int64AtOffset: ))
 		  at: aType bits
 		  ifAbsent: [ nil ]
 ]
@@ -1104,16 +1249,30 @@ L2PFunctionCompiler >> tempNameOfSlot: anInteger [
 ]
 
 { #category : 'emitting - helpers' }
+L2PFunctionCompiler >> unsignedBinary: anInstruction send: aSelector [
+	"An operation whose result depends on reading the operands as unsigned, and stays within
+	the width: division, remainder, minimum, maximum."
+
+	(self isPlainInteger: anInstruction type) ifFalse: [
+		^ self unsupported: anInstruction opcode , ' on ' , anInstruction type printString ].
+	self pushUnsigned: anInstruction operands first.
+	self pushUnsigned: anInstruction operands second.
+	builder send: aSelector.
+	(self isWide: anInstruction type) ifTrue: [ self normalizeWide: anInstruction type ].
+	self storeResultOf: anInstruction
+]
+
+{ #category : 'emitting - helpers' }
 L2PFunctionCompiler >> unsignedWithOverflow: anInstruction send: aSelector [
 	"The result is a pair: the wrapped sum or product, and whether the true one did not fit."
 
 	| type |
 	type := anInstruction operands first type.
-	self push: anInstruction operands first.
-	self push: anInstruction operands second.
+	self pushUnsigned: anInstruction operands first.
+	self pushUnsigned: anInstruction operands second.
 	builder send: aSelector.
 	self storeKeepingResultOf: anInstruction.
-	self wrapGrownTo: type.
+	self wrapTo: type.
 	self pushTempOf: anInstruction.
 	builder
 		pushLiteral: type mask;
@@ -1137,44 +1296,27 @@ L2PFunctionCompiler >> variableArgumentsTemp [
 
 { #category : 'emitting - helpers' }
 L2PFunctionCompiler >> wrapGrownTo: aType [
-	"Wrap a value that is not negative but may have grown past the width: a sum or a product.
-	Up to 60 bits the mask is a SmallInteger and bitAnd: is fast. A wider mask is a large
-	integer, and bitAnd: with it is slow even for a small receiver, so first check whether the
-	value is still a SmallInteger: then it is below 2^60 and needs no wrapping."
+	"Wrap a value that is not negative but may have grown past the width: a sum or a product
+	of narrow values."
 
-	| done |
-	aType mask isLarge ifFalse: [ ^ self wrapTo: aType ].
-	done := self newLabel.
-	builder
-		pushDup;
-		pushLiteral: SmallInteger maxVal;
-		send: #<=;
-		jumpAheadTo: done if: true.
-	self wrapTo: aType.
-	builder jumpAheadTarget: done
+	(self isWide: aType) ifTrue: [ ^ self normalizeWide: aType ].
+	self wrapTo: aType
 ]
 
 { #category : 'emitting - helpers' }
 L2PFunctionCompiler >> wrapSignedTo: aType [
-	"Wrap a value that fits the width but may be negative: a difference, a signed value.
-	For a wide type, only a negative value needs the slow large-integer bitAnd:."
+	"Wrap a value that may be negative: a difference, a signed value."
 
-	| done |
-	aType mask isLarge ifFalse: [ ^ self wrapTo: aType ].
-	done := self newLabel.
-	builder
-		pushDup;
-		pushLiteral: 0;
-		send: #<;
-		jumpAheadTo: done if: false.
-	self wrapTo: aType.
-	builder jumpAheadTarget: done
+	(self isWide: aType) ifTrue: [ ^ self normalizeWide: aType ].
+	self wrapTo: aType
 ]
 
 { #category : 'emitting - helpers' }
 L2PFunctionCompiler >> wrapTo: aType [
-	"Keep the low bits of the value on the stack: the C wrap-around."
+	"Keep the low bits of the value on the stack: the C wrap-around. For a narrow type the
+	result is unsigned and the mask is a SmallInteger. A wide type is kept signed."
 
+	(self isWide: aType) ifTrue: [ ^ self normalizeWide: aType ].
 	builder
 		pushLiteral: aType mask;
 		send: #bitAnd:

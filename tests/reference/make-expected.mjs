@@ -31,10 +31,22 @@ function next32() {
 
 // Values at the edges of the ranges come up often; uniform random ones rarely hit them.
 const edges32 = [0, 1, 2, 0x7f, 0x80, 0xff, 0x7fff, 0x8000, 0xffff, 0x7fffffff, 0x80000000, 0xfffffffe, 0xffffffff];
+// For 64 bits: around 2^31 and 2^32 (where 32-bit halves carry), around 2^60 (where Pharo's
+// small integers end, on both sides of zero) and around 2^63 (the sign bit).
+const edges64 = [];
+for (const power of [31n, 32n, 59n, 60n, 61n, 62n, 63n]) {
+	for (const delta of [-2n, -1n, 0n, 1n, 2n]) {
+		edges64.push(BigInt.asUintN(64, (1n << power) + delta));
+		edges64.push(BigInt.asUintN(64, -(1n << power) + delta));
+	}
+}
 function argument(type) {
 	const pick32 = () => (next32() % 4 === 0 ? edges32[next32() % edges32.length] : next32());
 	if (type === 'i32') return BigInt(pick32());
-	if (type === 'i64') return (BigInt(pick32()) << 32n) | BigInt(pick32());
+	if (type === 'i64') {
+		if (next32() % 4 === 0) return edges64[next32() % edges64.length];
+		return (BigInt(pick32()) << 32n) | BigInt(pick32());
+	}
 	throw new Error(`unknown type ${type}`);
 }
 

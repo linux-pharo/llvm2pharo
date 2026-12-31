@@ -83,7 +83,8 @@ L2PModuleCompiler >> compile: aModule [
 	machineClass
 		initialMemory: self buildMemory;
 		functionSelectors: self functionTable;
-		selectorsByName: self selectorsByName.
+		selectorsByName: self selectorsByName;
+		signaturesByName: self signaturesByName.
 	self signalUnsupported.
 	methods do: [ :each |
 		| selector |
@@ -136,12 +137,14 @@ L2PModuleCompiler >> layOutGlobals [
 				next := next + each alignment - 1 // each alignment * each alignment.
 				addresses at: each put: next.
 				next := next + each valueType byteSize ] ].
-	next > (memorySize // 2) ifTrue: [ self error: 'The globals do not fit in the memory; raise memorySize.' ]
+	"Leave at least as much room for the stack and the heap as the globals take."
+	[ next > (memorySize // 2) ] whileTrue: [ memorySize := memorySize * 2 ]
 ]
 
 { #category : 'accessing' }
 L2PModuleCompiler >> memorySize: anInteger [
-	"Size of the linear memory in bytes. Globals start low, the stack starts at the end."
+	"Size of the linear memory in bytes. Globals start low, the stack starts at the end. The
+	size is doubled as often as needed for the globals to fill at most half of it."
 
 	memorySize := anInteger
 ]
@@ -189,6 +192,20 @@ L2PModuleCompiler >> selectorsByName [
 L2PModuleCompiler >> signalUnsupported [
 
 	unsupported ifNotEmpty: [ L2PUnsupported new entries: unsupported; signal ]
+]
+
+{ #category : 'linking' }
+L2PModuleCompiler >> signaturesByName [
+	"For calls from outside: the widths of the parameters and of the result of every function."
+
+	| byName width |
+	width := [ :type | type isInteger ifTrue: [ type bits ] ifFalse: [ nil ] ].
+	byName := Dictionary new.
+	selectors keysDo: [ :function |
+		byName
+			at: function name
+			put: (function parameters collect: [ :each | width value: each type ]) asArray , { (width value: function returnType) } ].
+	^ byName
 ]
 
 { #category : 'linking' }

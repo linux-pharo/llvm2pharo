@@ -134,7 +134,7 @@ report value: 'struct_ptr, balance 1000' value: 300000 value: [ bench call: mach
 report value: 'struct_ptr, balance -1000' value: 30000 value: [ bench call: machine _: #fn_struct_ptr:_:_: _: 16rFFFFFC18 _: 77 _: 513 times: 30000 ].
 report value: 'func_ptr' value: 1000000 value: [ bench call: machine _: #fn_func_ptr:_:_: _: 1000 _: 77 _: 6 times: 1000000 ].
 report value: 'mul64, small values' value: 1000000 value: [ bench call: machine _: #fn_mul64:_: _: 1000 _: 77 times: 1000000 ].
-report value: 'mul64, values beyond 2^60' value: 200000 value: [ bench call: machine _: #fn_mul64:_: _: 16rFEDCBA9876543210 _: 16r123456789ABCDEF7 times: 200000 ].
+report value: 'mul64, values beyond 2^60' value: 200000 value: [ bench call: machine _: #fn_mul64:_: _: -81985529216486896 _: 16r123456789ABCDEF7 times: 200000 ].
 out flush.
 Smalltalk exit: 0
 !

@@ -20,7 +20,8 @@ Class {
 	#classInstVars : [
 		'initialMemory',
 		'functionSelectors',
-		'selectorsByName'
+		'selectorsByName',
+		'signaturesByName'
 	],
 	#category : 'LLVM2Pharo-Runtime',
 	#package : 'LLVM2Pharo-Runtime'
@@ -62,6 +63,37 @@ L2PMachine class >> selectorsByName: aDictionary [
 	selectorsByName := aDictionary
 ]
 
+{ #category : 'accessing' }
+L2PMachine class >> signatureOf: aFunctionName [
+	"The widths in bits of the parameters, then of the result; nil where it is not an integer."
+
+	^ signaturesByName at: aFunctionName
+]
+
+{ #category : 'accessing' }
+L2PMachine class >> signaturesByName: aDictionary [
+
+	signaturesByName := aDictionary
+]
+
+{ #category : 'converting' }
+L2PMachine class >> signed: anInteger bits: aWidthOrNil [
+	"From the unsigned form to the form translated code keeps a value of that width in."
+
+	^ (aWidthOrNil notNil and: [ aWidthOrNil > 60 and: [ anInteger >= (1 bitShift: aWidthOrNil - 1) ] ])
+		  ifTrue: [ anInteger - (1 bitShift: aWidthOrNil) ]
+		  ifFalse: [ anInteger ]
+]
+
+{ #category : 'converting' }
+L2PMachine class >> unsigned: anObject bits: aWidthOrNil [
+	"From the form translated code keeps a value of that width in to the unsigned form."
+
+	^ (aWidthOrNil notNil and: [ aWidthOrNil > 60 and: [ anObject < 0 ] ])
+		  ifTrue: [ anObject + (1 bitShift: aWidthOrNil) ]
+		  ifFalse: [ anObject ]
+]
+
 { #category : 'calling' }
 L2PMachine >> call: aFunctionName [
 
@@ -71,9 +103,17 @@ L2PMachine >> call: aFunctionName [
 { #category : 'calling' }
 L2PMachine >> call: aFunctionName withArguments: anArray [
 	"Call a translated function by its name in the source program. Arguments and result are
-	unsigned integers: -1 as a 32-bit int is 16rFFFFFFFF."
+	unsigned integers here, whatever their width: -1 as a 32-bit int is 16rFFFFFFFF, as a
+	64-bit one 16rFFFFFFFFFFFFFFFF. (The methods themselves keep 64-bit values signed; a
+	direct send of fn_... takes and answers them that way.)"
 
-	^ self perform: (self class selectorOf: aFunctionName) withArguments: anArray
+	| signature result |
+	signature := self class signatureOf: aFunctionName.
+	result := self
+		          perform: (self class selectorOf: aFunctionName)
+		          withArguments: (anArray withIndexCollect: [ :each :index |
+				           self class signed: each bits: (signature at: index ifAbsent: [ nil ]) ]).
+	^ self class unsigned: result bits: signature last
 ]
 
 { #category : 'initialization' }
