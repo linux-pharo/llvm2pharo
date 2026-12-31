@@ -106,3 +106,22 @@ L2PFunction >> returnType: aType [
 
 	returnType := aType
 ]
+
+{ #category : 'accessing' }
+L2PFunction >> reversePostorder [
+	"My blocks in an order where every block comes after a block that branches to it, except
+	for the back edges of loops: the entry first, and a loop's body right after its head.
+	Blocks that cannot be reached from the entry are left out."
+
+	| visited finished visit |
+	visited := IdentitySet new.
+	finished := OrderedCollection new.
+	visit := nil.
+	visit := [ :block |
+	         (visited includes: block) ifFalse: [
+		         visited add: block.
+		         block successors do: [ :each | visit value: each ].
+		         finished add: block ] ].
+	blocks ifNotEmpty: [ visit value: blocks first ].
+	^ finished reversed
+]

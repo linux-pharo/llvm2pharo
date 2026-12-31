@@ -69,6 +69,12 @@ L2PReferenceTest >> assertSameAsReference: aFunctionName in: aProgramName [
 ]
 
 { #category : 'tests' }
+L2PReferenceTest >> testBitTricksAndOverflowChecks [
+
+	self assertSameAsReference: 'bits' in: 'control'
+]
+
+{ #category : 'tests' }
 L2PReferenceTest >> testBytesInMemory [
 
 	self assertSameAsReference: 'bytes' in: 'control'
@@ -84,6 +90,12 @@ L2PReferenceTest >> testFunctionPointers [
 L2PReferenceTest >> testLoop [
 
 	self assertSameAsReference: 'mix_loop'
+]
+
+{ #category : 'tests' }
+L2PReferenceTest >> testManyValuesAliveAtOnce [
+
+	self assertSameAsReference: 'crowd' in: 'control'
 ]
 
 { #category : 'tests' }

@@ -5,7 +5,7 @@ How a function maps to a method:
 - Every argument is a method temporary. Instruction results share the other temporaries: L2PTempAllocator gives each result a slot for as long as it is alive.
 - An integer of N bits is kept unsigned, between 0 and 2^N - 1. Arithmetic wraps with bitAnd:. Signed operations first move the value into signed range. An i1 is a Boolean.
 - A pointer is an integer: an offset into the machine's memory (a ByteArray, instance variable 1). load and store are the ByteArray's uintNAtOffset: primitives.
-- A basic block is a label, a branch is a jump. Sista V1 has conditional jumps forwards only, so a conditional branch is a conditional jump over an unconditional one.
+- A basic block is a label, a branch is a jump. Sista V1 has conditional jumps forwards only, so a conditional branch is a conditional jump over an unconditional one. Blocks are emitted in reverse postorder, not in the order of the bitcode: a loop then starts where the code before it falls into it, as in methods the Smalltalk compiler makes. A block that could only be reached by a backward jump ran wrongly under the JIT.
 - A phi is assigned on the edges: before jumping into a block, the values for its phis are pushed and then stored, so that they are read before any of them is overwritten.
 - A call is a send to self. An indirect call looks the selector up in the function table (instance variable 3) and uses perform:. The undeclared arguments of a variadic call go to the C stack, and their address is one more argument.
 - An alloca takes space from the C stack in memory (stack pointer, instance variable 2). The stack pointer is saved on entry and put back before every return.
@@ -23,7 +23,10 @@ Class {
 		'labelCount',
 		'pendingAheadJumps',
 		'backJumpCounts',
-		'usesStack'
+		'usesStack',
+		'overflowTemps',
+		'layout',
+		'order'
 	],
 	#category : 'LLVM2Pharo-Compiler',
 	#package : 'LLVM2Pharo-Compiler'
@@ -48,6 +51,8 @@ L2PFunctionCompiler >> compile: aFunction for: aModuleCompiler [
 
 	function := aFunction.
 	linker := aModuleCompiler.
+	layout := function reversePostorder.
+	layout doWithIndex: [ :each :index | order at: each put: index ].
 	builder := OCIRBuilder new.
 	builder numArgs: (linker argumentCountOf: function).
 	self declareTemps ifFalse: [ ^ nil ].
@@ -57,7 +62,7 @@ L2PFunctionCompiler >> compile: aFunction for: aModuleCompiler [
 			pushInstVar: 2;
 			storeTemp: self savedStackPointerTemp;
 			popTop ].
-	function blocks do: [ :each | self emitBlock: each ].
+	layout do: [ :each | self emitBlock: each ].
 	^ [ builder ir compiledMethod ]
 		  on: Error
 		  do: [ :error |
@@ -69,9 +74,9 @@ L2PFunctionCompiler >> compile: aFunction for: aModuleCompiler [
 L2PFunctionCompiler >> countBackJumps [
 	"OCIRBuilder wants a backward jump target announced once for every jump that will come back to it."
 
-	function blocks do: [ :block |
+	layout do: [ :block |
 		block successors do: [ :successor |
-			successor index <= block index ifTrue: [
+			(order at: successor) <= (order at: block) ifTrue: [
 				backJumpCounts at: successor put: (backJumpCounts at: successor ifAbsent: [ 0 ]) + 1 ] ] ]
 ]
 
@@ -87,23 +92,30 @@ L2PFunctionCompiler >> declareTempFor: aValue [
 { #category : 'compiling' }
 L2PFunctionCompiler >> declareTemps [
 	"Arguments must come first. Instruction results share the remaining temporaries: the
-	allocator gives every result a slot that is free while the result is alive. Answer whether
-	the function fits in one method."
+	allocator gives every result a slot that is free while the result is alive. The first slots
+	are temporaries of the method. When there are more slots than that, the rest live in one
+	Array held by a temporary (a temp vector), which bytecodes can read and write directly.
+	Answer whether the function fits in one method."
 
-	| allocator needed |
+	| allocator direct |
 	function parameters do: [ :each | self declareTempFor: each ].
 	function isVariadic ifTrue: [ builder addTemp: self variableArgumentsTemp ].
 	usesStack := function instructions anySatisfy: [ :each | each opcode == #alloca ].
 	usesStack ifTrue: [ builder addTemp: self savedStackPointerTemp ].
 	allocator := L2PTempAllocator new.
-	allocator allocate: function.
-	needed := (linker argumentCountOf: function) + allocator slotCount + (usesStack ifTrue: [ 1 ] ifFalse: [ 0 ]).
-	needed > self maxTemps ifTrue: [
-		self unsupported: 'a function with more than ' , self maxTemps printString , ' values alive at once'.
+	allocator allocate: function layout: layout.
+	direct := self maxDirectTemps - (linker argumentCountOf: function) - (usesStack ifTrue: [ 1 ] ifFalse: [ 0 ]).
+	allocator slotCount > direct ifTrue: [ direct := direct - 1 ].
+	allocator slotCount - direct > self maxOverflowTemps ifTrue: [
+		self unsupported: 'a function with more than ' , (direct + self maxOverflowTemps) printString , ' values alive at once'.
 		^ false ].
-	1 to: allocator slotCount do: [ :slot | builder addTemp: (self tempNameOfSlot: slot) ].
-	function instructions do: [ :each |
-		each hasResult ifTrue: [ temps at: each put: (self tempNameOfSlot: (allocator slotOf: each)) ] ].
+	1 to: (allocator slotCount min: direct) do: [ :slot | builder addTemp: (self tempNameOfSlot: slot) ].
+	allocator slotCount > direct ifTrue: [
+		overflowTemps := (direct + 1 to: allocator slotCount) collect: [ :slot | self tempNameOfSlot: slot ].
+		builder createTempVectorNamed: self overflowVectorTemp withVars: overflowTemps asArray ].
+	layout do: [ :block |
+		block instructions do: [ :each |
+			each hasResult ifTrue: [ temps at: each put: (self tempNameOfSlot: (allocator slotOf: each)) ] ] ].
 	^ true
 ]
 
@@ -192,12 +204,33 @@ L2PFunctionCompiler >> emitBr: anInstruction [
 	self jumpFrom: anInstruction block to: anInstruction blocks second
 ]
 
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> emitByteSwap: anInstruction [
+	"Reverse the bytes: take each one out and put it at the mirrored place."
+
+	| type bytes |
+	type := anInstruction type.
+	bytes := type bits // 8.
+	0 to: bytes - 1 do: [ :index |
+		self push: anInstruction operands first.
+		builder
+			pushLiteral: index * -8;
+			send: #bitShift:;
+			pushLiteral: 16rFF;
+			send: #bitAnd:;
+			pushLiteral: bytes - 1 - index * 8;
+			send: #bitShift:.
+		index > 0 ifTrue: [ builder send: #bitOr: ] ].
+	self storeResultOf: anInstruction
+]
+
 { #category : 'emitting - control' }
 L2PFunctionCompiler >> emitCall: anInstruction [
 
 	| callee |
 	callee := anInstruction callee.
 	(callee isFunction and: [ callee isIntrinsic ]) ifTrue: [ ^ self emitIntrinsic: anInstruction ].
+	callee isInlineAssembly ifTrue: [ ^ self emitInlineAssemblyCall: anInstruction ].
 	anInstruction fixedArgumentCount ifNotNil: [ ^ self emitVariadicCall: anInstruction ].
 	callee isFunction ifFalse: [
 		anInstruction operands size > 4 ifTrue: [
@@ -228,6 +261,41 @@ L2PFunctionCompiler >> emitExtractvalue: anInstruction [
 	builder
 		pushLiteral: anInstruction indices first + 1;
 		send: #at:.
+	self storeResultOf: anInstruction
+]
+
+{ #category : 'emitting - arithmetic' }
+L2PFunctionCompiler >> emitFreeze: anInstruction [
+	"freeze pins down an undefined value. Values here are always defined."
+
+	self push: anInstruction operands first.
+	self storeResultOf: anInstruction
+]
+
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> emitFunnelShiftLeft: anInstruction [
+	"fshl(a, b, n): the high half of (a:b << n). With a = b it is a rotation. The amount counts
+	modulo the width, and widths are powers of two."
+
+	| type amount |
+	type := anInstruction type.
+	amount := anInstruction operands third.
+	self push: anInstruction operands first.
+	self push: amount.
+	builder
+		pushLiteral: type bits - 1;
+		send: #bitAnd:;
+		send: #bitShift:.
+	self push: anInstruction operands second.
+	self push: amount.
+	builder
+		pushLiteral: type bits - 1;
+		send: #bitAnd:;
+		pushLiteral: type bits;
+		send: #-;
+		send: #bitShift:;
+		send: #bitOr:.
+	self wrapGrownTo: type.
 	self storeResultOf: anInstruction
 ]
 
@@ -270,6 +338,20 @@ L2PFunctionCompiler >> emitIcmp: anInstruction [
 ]
 
 { #category : 'emitting - control' }
+L2PFunctionCompiler >> emitInlineAssemblyCall: anInstruction [
+	"Empty assembler text does nothing: C code uses it to hide a value from the optimizer.
+	The value goes in and comes out unchanged."
+
+	anInstruction callee template isEmpty ifFalse: [
+		^ self unsupported: 'inline assembly (' , anInstruction callee template , ')' ].
+	anInstruction hasResult ifFalse: [ ^ self ].
+	anInstruction operands size = 1 ifFalse: [
+		^ self unsupported: 'empty inline assembly with a result and ' , anInstruction operands size printString , ' operands' ].
+	self push: anInstruction operands first.
+	self storeResultOf: anInstruction
+]
+
+{ #category : 'emitting - control' }
 L2PFunctionCompiler >> emitIntrinsic: anInstruction [
 	"Intrinsic names end with the types they are used on (llvm.umin.i32); the part before
 	selects what to emit."
@@ -278,7 +360,7 @@ L2PFunctionCompiler >> emitIntrinsic: anInstruction [
 	name := anInstruction callee name.
 	(name beginsWith: 'llvm.lifetime.') ifTrue: [ ^ self ].
 	(name beginsWith: 'llvm.va_end') ifTrue: [ ^ self ].
-	#( 'llvm.va_start' #emitVariableArgumentsStart: 'llvm.va_copy' #emitVariableArgumentsCopy: 'llvm.ptrmask.' #emitPointerMask: 'llvm.smin.' #emitSignedMinimum: 'llvm.smax.' #emitSignedMaximum: 'llvm.umin.' #emitUnsignedMinimum: 'llvm.umax.' #emitUnsignedMaximum: 'llvm.abs.' #emitAbsolute: 'llvm.usub.sat.' #emitSaturatingSubtraction: 'llvm.ssub.with.overflow.' #emitSignedSubtractionWithOverflow: 'llvm.memcpy.' #emitMemoryCopy: )
+	#( 'llvm.va_start' #emitVariableArgumentsStart: 'llvm.va_copy' #emitVariableArgumentsCopy: 'llvm.ptrmask.' #emitPointerMask: 'llvm.smin.' #emitSignedMinimum: 'llvm.smax.' #emitSignedMaximum: 'llvm.umin.' #emitUnsignedMinimum: 'llvm.umax.' #emitUnsignedMaximum: 'llvm.abs.' #emitAbsolute: 'llvm.usub.sat.' #emitSaturatingSubtraction: 'llvm.ssub.with.overflow.' #emitSignedSubtractionWithOverflow: 'llvm.uadd.with.overflow.' #emitUnsignedAdditionWithOverflow: 'llvm.umul.with.overflow.' #emitUnsignedMultiplicationWithOverflow: 'llvm.memcpy.' #emitMemoryCopy: 'llvm.memset.' #emitMemoryFill: 'llvm.bswap.' #emitByteSwap: 'llvm.fshl.' #emitFunnelShiftLeft: )
 		pairsDo: [ :prefix :selector |
 			(name beginsWith: prefix) ifTrue: [
 				^ (anInstruction operands allSatisfy: [ :each |
@@ -288,15 +370,30 @@ L2PFunctionCompiler >> emitIntrinsic: anInstruction [
 	self unsupported: 'the intrinsic ' , name
 ]
 
+{ #category : 'emitting - arithmetic' }
+L2PFunctionCompiler >> emitInttoptr: anInstruction [
+
+	self push: anInstruction operands first.
+	anInstruction operands first type bits > anInstruction type bits ifTrue: [ self wrapTo: anInstruction type ].
+	self storeResultOf: anInstruction
+]
+
 { #category : 'emitting - memory' }
 L2PFunctionCompiler >> emitLoad: anInstruction [
+	"An i1 in memory is a byte holding 0 or 1."
 
 	| selector |
-	selector := self selectorToRead: anInstruction accessType.
+	selector := anInstruction accessType isBoolean
+		            ifTrue: [ #uint8AtOffset: ]
+		            ifFalse: [ self selectorToRead: anInstruction accessType ].
 	selector ifNil: [ ^ self unsupported: 'a load of ' , anInstruction accessType printString ].
 	builder pushInstVar: 1.
 	self push: anInstruction operands first.
 	builder send: selector.
+	anInstruction accessType isBoolean ifTrue: [
+		builder
+			pushLiteral: 0;
+			send: #~= ].
 	self storeResultOf: anInstruction
 ]
 
@@ -334,6 +431,26 @@ L2PFunctionCompiler >> emitMemoryCopy: anInstruction [
 		pushLiteral: 1;
 		send: #+;
 		send: #replaceFrom:to:with:startingAt:;
+		popTop
+]
+
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> emitMemoryFill: anInstruction [
+	"memset(destination, byte, length). from:to:put: does nothing for an empty range."
+
+	| destination |
+	destination := anInstruction operands first.
+	builder pushInstVar: 1.
+	self push: destination.
+	builder
+		pushLiteral: 1;
+		send: #+.
+	self push: destination.
+	self push: anInstruction operands third.
+	builder send: #+.
+	self push: anInstruction operands second.
+	builder
+		send: #from:to:put:;
 		popTop
 ]
 
@@ -487,9 +604,8 @@ L2PFunctionCompiler >> emitSignedSubtractionWithOverflow: anInstruction [
 	type := anInstruction operands first type.
 	self pushSigned: anInstruction operands first.
 	self pushSigned: anInstruction operands second.
-	builder
-		send: #-;
-		storeTemp: (temps at: anInstruction).
+	builder send: #-.
+	self storeKeepingResultOf: anInstruction.
 	self wrapTo: type.
 	builder
 		pushDup;
@@ -498,17 +614,26 @@ L2PFunctionCompiler >> emitSignedSubtractionWithOverflow: anInstruction [
 	self wrapTo: type.
 	builder
 		pushLiteral: (self halfOf: type);
-		send: #-;
-		pushTemp: (temps at: anInstruction);
+		send: #-.
+	self pushTempOf: anInstruction.
+	builder
 		send: #~=;
 		pushConsArray: 2.
 	self storeResultOf: anInstruction
+]
+
+{ #category : 'emitting - arithmetic' }
+L2PFunctionCompiler >> emitSrem: anInstruction [
+	"The C remainder has the sign of the dividend: rem:, not \\\\."
+
+	self signedBinary: anInstruction send: #rem:
 ]
 
 { #category : 'emitting - memory' }
 L2PFunctionCompiler >> emitStore: anInstruction [
 
 	| selector |
+	anInstruction accessType isBoolean ifTrue: [ ^ self emitStoreOfBoolean: anInstruction ].
 	selector := self selectorToRead: anInstruction accessType.
 	selector ifNil: [ ^ self unsupported: 'a store of ' , anInstruction accessType printString ].
 	builder pushInstVar: 1.
@@ -517,6 +642,29 @@ L2PFunctionCompiler >> emitStore: anInstruction [
 	builder
 		send: (selector , 'put:') asSymbol;
 		popTop
+]
+
+{ #category : 'emitting - memory' }
+L2PFunctionCompiler >> emitStoreOfBoolean: anInstruction [
+	"An i1 in memory is a byte holding 0 or 1."
+
+	| otherwise end |
+	otherwise := self newLabel.
+	end := self newLabel.
+	self push: anInstruction operands first.
+	builder jumpAheadTo: otherwise if: false.
+	#( 1 0 ) do: [ :byte |
+		builder pushInstVar: 1.
+		self push: anInstruction operands second.
+		builder
+			pushLiteral: byte;
+			send: #uint8AtOffset:put:;
+			popTop ]
+		separatedBy: [
+			builder
+				jumpAheadTo: end;
+				jumpAheadTarget: otherwise ].
+	builder jumpAheadTarget: end
 ]
 
 { #category : 'emitting - arithmetic' }
@@ -548,10 +696,19 @@ L2PFunctionCompiler >> emitSwitch: anInstruction [
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitTrunc: anInstruction [
 
-	(self isPlainInteger: anInstruction type) ifFalse: [
-		^ self unsupported: 'trunc to ' , anInstruction type printString ].
 	self push: anInstruction operands first.
-	self wrapTo: anInstruction type.
+	anInstruction type isBoolean
+		ifTrue: [
+			builder
+				pushLiteral: 1;
+				send: #bitAnd:;
+				pushLiteral: 1;
+				send: #= ]
+		ifFalse: [
+			(self isPlainInteger: anInstruction type) ifFalse: [
+				builder popTop.
+				^ self unsupported: 'trunc to ' , anInstruction type printString ].
+			self wrapTo: anInstruction type ].
 	self storeResultOf: anInstruction
 ]
 
@@ -559,6 +716,12 @@ L2PFunctionCompiler >> emitTrunc: anInstruction [
 L2PFunctionCompiler >> emitUdiv: anInstruction [
 
 	self binary: anInstruction send: #// wrap: nil
+]
+
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> emitUnsignedAdditionWithOverflow: anInstruction [
+
+	self unsignedWithOverflow: anInstruction send: #+
 ]
 
 { #category : 'emitting - intrinsics' }
@@ -571,6 +734,12 @@ L2PFunctionCompiler >> emitUnsignedMaximum: anInstruction [
 L2PFunctionCompiler >> emitUnsignedMinimum: anInstruction [
 
 	self binary: anInstruction send: #min: wrap: nil
+]
+
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> emitUnsignedMultiplicationWithOverflow: anInstruction [
+
+	self unsignedWithOverflow: anInstruction send: #*
 ]
 
 { #category : 'emitting - arithmetic' }
@@ -694,6 +863,8 @@ L2PFunctionCompiler >> initialize [
 	temps := IdentityDictionary new.
 	pendingAheadJumps := IdentityDictionary new.
 	backJumpCounts := IdentityDictionary new.
+	order := IdentityDictionary new.
+	overflowTemps := #(  ).
 	labelCount := 0
 ]
 
@@ -708,7 +879,7 @@ L2PFunctionCompiler >> isPlainInteger: aType [
 L2PFunctionCompiler >> jumpFrom: aBlock to: aTarget [
 
 	self phiCopiesFrom: aBlock to: aTarget.
-	aTarget index <= aBlock index
+	(order at: aTarget) <= (order at: aBlock)
 		ifTrue: [ builder jumpBackTo: (self labelOf: aTarget) ]
 		ifFalse: [
 			pendingAheadJumps at: aTarget put: (pendingAheadJumps at: aTarget ifAbsent: [ 0 ]) + 1.
@@ -732,10 +903,18 @@ L2PFunctionCompiler >> logical: anInstruction send: aSelector [
 ]
 
 { #category : 'compiling' }
-L2PFunctionCompiler >> maxTemps [
-	"The method header has 6 bits for the number of temporaries."
+L2PFunctionCompiler >> maxDirectTemps [
+	"A method frame has 56 slots for its temporaries and its expression stack together. Keep
+	16 for the stack: calls push up to 15 arguments and a receiver."
 
-	^ 63
+	^ 40
+]
+
+{ #category : 'compiling' }
+L2PFunctionCompiler >> maxOverflowTemps [
+	"The bytecodes that reach into a temp vector have one byte for the index."
+
+	^ 256
 ]
 
 { #category : 'emitting - control' }
@@ -743,6 +922,12 @@ L2PFunctionCompiler >> newLabel [
 
 	labelCount := labelCount + 1.
 	^ ('label' , labelCount printString) asSymbol
+]
+
+{ #category : 'compiling' }
+L2PFunctionCompiler >> overflowVectorTemp [
+
+	^ #overflow
 ]
 
 { #category : 'emitting - control' }
@@ -763,7 +948,7 @@ L2PFunctionCompiler >> phiCopiesFrom: aBlock to: aTarget [
 { #category : 'emitting - helpers' }
 L2PFunctionCompiler >> push: aValue [
 
-	(temps includesKey: aValue) ifTrue: [ ^ builder pushTemp: (temps at: aValue) ].
+	(temps includesKey: aValue) ifTrue: [ ^ self pushTempOf: aValue ].
 	aValue isConstantInteger ifTrue: [
 		^ builder pushLiteral: (aValue type isBoolean
 				   ifTrue: [ aValue value = 1 ]
@@ -810,6 +995,16 @@ L2PFunctionCompiler >> pushSigned: aValue [
 		pushLiteral: (self halfOf: type);
 		send: #-.
 	done ifNotNil: [ builder jumpAheadTarget: done ]
+]
+
+{ #category : 'emitting - helpers' }
+L2PFunctionCompiler >> pushTempOf: aValue [
+
+	| name |
+	name := temps at: aValue.
+	(overflowTemps includes: name)
+		ifTrue: [ builder pushRemoteTemp: name inVector: self overflowVectorTemp ]
+		ifFalse: [ builder pushTemp: name ]
 ]
 
 { #category : 'compiling' }
@@ -860,17 +1055,46 @@ L2PFunctionCompiler >> store: trueValue or: falseValue when: aBoolean into: anIn
 ]
 
 { #category : 'emitting - helpers' }
+L2PFunctionCompiler >> storeKeepingResultOf: anInstruction [
+	"Store the top of the stack as the result, and leave it on the stack."
+
+	| name |
+	name := temps at: anInstruction.
+	(overflowTemps includes: name)
+		ifTrue: [ builder storeRemoteTemp: name inVector: self overflowVectorTemp ]
+		ifFalse: [ builder storeTemp: name ]
+]
+
+{ #category : 'emitting - helpers' }
 L2PFunctionCompiler >> storeResultOf: anInstruction [
 
-	builder
-		storeTemp: (temps at: anInstruction);
-		popTop
+	self storeKeepingResultOf: anInstruction.
+	builder popTop
 ]
 
 { #category : 'compiling' }
 L2PFunctionCompiler >> tempNameOfSlot: anInteger [
 
 	^ ('t' , anInteger printString) asSymbol
+]
+
+{ #category : 'emitting - helpers' }
+L2PFunctionCompiler >> unsignedWithOverflow: anInstruction send: aSelector [
+	"The result is a pair: the wrapped sum or product, and whether the true one did not fit."
+
+	| type |
+	type := anInstruction operands first type.
+	self push: anInstruction operands first.
+	self push: anInstruction operands second.
+	builder send: aSelector.
+	self storeKeepingResultOf: anInstruction.
+	self wrapGrownTo: type.
+	self pushTempOf: anInstruction.
+	builder
+		pushLiteral: type mask;
+		send: #>;
+		pushConsArray: 2.
+	self storeResultOf: anInstruction
 ]
 
 { #category : 'reporting' }

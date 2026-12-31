@@ -9,7 +9,7 @@ Two things are particular to how the function compiler emits code:
 
 Arguments keep their own temporaries and are never shared.
 
-	slots := L2PTempAllocator new allocate: aFunction.
+	slots := L2PTempAllocator new allocate: aFunction layout: aFunction reversePostorder.
 	slots slotOf: anInstruction.	""1, 2, 3, ...""
 	slots slotCount
 "
@@ -18,6 +18,7 @@ Class {
 	#superclass : 'Object',
 	#instVars : [
 		'function',
+		'layout',
 		'positions',
 		'liveIn',
 		'liveOut',
@@ -31,9 +32,11 @@ Class {
 }
 
 { #category : 'allocating' }
-L2PTempAllocator >> allocate: aFunction [
+L2PTempAllocator >> allocate: aFunction layout: aCollectionOfBlocks [
+	"The layout is the order in which the blocks will be emitted. Positions follow it."
 
 	function := aFunction.
+	layout := aCollectionOfBlocks.
 	self numberInstructions.
 	self computeLiveness.
 	self computeIntervals.
@@ -68,7 +71,7 @@ L2PTempAllocator >> assignSlots [
 { #category : 'allocating' }
 L2PTempAllocator >> computeIntervals [
 
-	function blocks do: [ :block |
+	layout do: [ :block |
 		| first last |
 		first := positions at: block instructions first.
 		last := positions at: block terminator.
@@ -94,13 +97,13 @@ L2PTempAllocator >> computeLiveness [
 	reads := IdentityDictionary new.
 	computes := IdentityDictionary new.
 	edgeReads := IdentityDictionary new.
-	function blocks do: [ :block |
+	layout do: [ :block |
 		reads at: block put: IdentitySet new.
 		computes at: block put: IdentitySet new.
 		edgeReads at: block put: IdentitySet new.
 		liveIn at: block put: IdentitySet new.
 		liveOut at: block put: IdentitySet new ].
-	function blocks do: [ :block |
+	layout do: [ :block |
 		block instructions do: [ :instruction |
 			instruction opcode == #phi
 				ifTrue: [
@@ -113,7 +116,7 @@ L2PTempAllocator >> computeLiveness [
 	changed := true.
 	[ changed ] whileTrue: [
 		changed := false.
-		function blocks reverseDo: [ :block |
+		layout reverseDo: [ :block |
 			| out in |
 			out := (edgeReads at: block) copy.
 			block successors do: [ :successor | out addAll: (liveIn at: successor) ].
@@ -157,7 +160,7 @@ L2PTempAllocator >> numberInstructions [
 
 	| position |
 	position := 0.
-	function blocks do: [ :block |
+	layout do: [ :block |
 		block instructions do: [ :each | positions at: each put: (position := position + 1) ] ]
 ]
 

@@ -122,3 +122,55 @@ long long variadic(int a, long long b, int c)
 {
 	return total(3, a, b, c) + total(1, c) * 3 + total(0) + total(2, c, b);
 }
+
+/* byte swaps, rotations, overflow checks, a flag kept in memory, a value
+ * hidden from the optimizer the way the kernel's OPTIMIZER_HIDE_VAR does */
+static _Bool seen_large;
+static unsigned char scratch[48];
+
+__attribute__((noinline))
+static void remember(unsigned long long value)
+{
+	seen_large = value > 0xffffffffULL;
+}
+
+unsigned long long bits(unsigned long long a, unsigned long long b, unsigned n)
+{
+	unsigned low = (unsigned)a;
+	unsigned short half = (unsigned short)b;
+	unsigned long long sum, r;
+	unsigned product, i;
+
+	__asm__("" : "=r"(low) : "0"(low));
+	r = __builtin_bswap32(low) ^ ((unsigned long long)__builtin_bswap16(half) << 40);
+	r += (low << (n & 31)) | (low >> (-n & 31));
+	r ^= (a << (n & 63)) | (a >> (-n & 63));
+	if (__builtin_mul_overflow(low, (unsigned)b, &product))
+		r += 0x100000001ULL;
+	if (__builtin_add_overflow(a, b, &sum))
+		r ^= sum;
+	remember(sum ^ product);
+	__builtin_memset(scratch, (int)(n & 0xff), sizeof(scratch));
+	for (i = 0; i < sizeof(scratch); i += 7)
+		r += scratch[i] * (i + 1);
+	return r + (seen_large ? 3 : 5) + (unsigned long long)((long long)a % ((long long)b | 1));
+}
+
+/* more values alive at once than a method has room for in its own temporaries */
+unsigned crowd(unsigned seed, unsigned rounds)
+{
+	unsigned v[48];
+	unsigned i, j, r = 0;
+
+	for (i = 0; i < 48; i++) {
+		seed = seed * 1664525u + 1013904223u;
+		v[i] = seed;
+	}
+	for (j = 0; j < (rounds & 7) + 1; j++) {
+		for (i = 0; i < 48; i++)
+			v[i] = (v[i] ^ v[(i + 1) % 48]) + (v[(i + 7) % 48] >> 3) + j;
+	}
+	for (i = 0; i < 48; i++)
+		r ^= v[i] + i;
+	return r;
+}

@@ -19,21 +19,23 @@ as it happens, including what does not work yet and what was tried and dropped.
   Pharo objects: globals with their initializers, functions, basic blocks,
   instructions and operands.
 - Translating functions to methods and running them in the same image.
-  Nine small C functions (`tests/c/basics.c`, `tests/c/control.c`: loops,
+  Eleven small C functions (`tests/c/basics.c`, `tests/c/control.c`: loops,
   a struct on the C stack, function pointers from a table in data, 64-bit
   arithmetic, a switch, signed and unsigned comparisons, shifts) give the same
   results as a reference run for 1,000 generated inputs each. The reference
   is the same C compiled to WebAssembly and run by node.
 - What is implemented is what those functions and the first files of the
   kernel's `lib/` needed, and nothing more: `add sub mul udiv sdiv urem and
-  or xor shl lshr ashr`, `icmp`, `zext sext trunc ptrtoint`, `select`, `phi`,
-  `br`, `switch`, `ret`, `load store getelementptr alloca`, `extractvalue`,
-  direct, indirect and variadic `call`, the intrinsics `llvm.lifetime.*`,
-  `va_start va_end va_copy ptrmask smin smax
-  umin umax abs usub.sat ssub.with.overflow memcpy`, integers up to 64 bits,
-  globals initialized with integers, addresses and function pointers.
-- Values share method temporaries, so a function may have many more than 63
-  values as long as no more than that are alive at once.
+  or xor shl lshr ashr`, `sdiv srem`, `icmp`, `zext sext trunc ptrtoint
+  inttoptr freeze`, `select`, `phi`, `br`, `switch`, `ret`, `load store
+  getelementptr alloca`, `extractvalue`, direct, indirect and variadic `call`,
+  the intrinsics `llvm.lifetime.*`, `va_start va_end va_copy ptrmask smin smax
+  umin umax abs bswap fshl usub.sat ssub.with.overflow uadd.with.overflow
+  umul.with.overflow memcpy memset`, empty inline assembly, integers up to 64
+  bits, globals initialized with integers, addresses and function pointers.
+- Values share method temporaries: a value has one only while it is alive.
+  When more than about 40 are alive at once, the rest go to an array the
+  method holds, up to 256 more.
 - Counting what a set of bitcode files needs and what of it is missing
   (`scripts/census.sh`). This is how the next thing to implement is chosen.
 - Refusing the rest by name: one error lists every unsupported thing in the
@@ -45,10 +47,9 @@ as it happens, including what does not work yet and what was tried and dropped.
 
 **Does not work yet**
 
-- Most of LLVM IR: the other memory intrinsics, 128-bit
-  integers, inline assembly, and whatever else the kernel turns out to need. These are added in the order
+- Most of LLVM IR: `memmove`, 128-bit integers, `ctlz`, real inline
+  assembly, and whatever else the kernel turns out to need. These are added in the order
   of how often the kernel uses them, once it can be compiled to bitcode.
-- Functions with more than 63 values alive at once.
 - Speed. It is 10 to 100 times slower than the WebAssembly reference on the
   test functions (`scripts/measure.sh`); 64-bit arithmetic is the slowest
   part. See the [log](https://github.com/linux-pharo/linux-pharo/blob/main/docs/log.md).

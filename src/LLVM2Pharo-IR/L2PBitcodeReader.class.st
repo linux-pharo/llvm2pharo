@@ -100,6 +100,11 @@ L2PBitcodeReader >> constantAt: aRef [
 	(#( 11 12 16 ) includes: kind) ifTrue: [ ^ self aggregateAt: aRef type: type typeRef: typeRef ].
 	kind = 10 ifTrue: [ ^ self constantExpressionAt: aRef ].
 	kind = 22 ifTrue: [ ^ L2PUndef new type: type; name: 'metadata'; yourself ].
+	kind = 23 ifTrue: [
+		^ L2PInlineAssembly new
+			  type: type;
+			  template: (llvm inlineAssemblyString: aRef length: (ByteArray new: 8));
+			  yourself ].
 	^ self unsupported: 'a constant that is ' , (self valueKindName: kind) type: type
 ]
 

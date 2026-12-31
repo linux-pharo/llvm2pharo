@@ -37,6 +37,12 @@ L2PValue >> isGlobal [
 ]
 
 { #category : 'testing' }
+L2PValue >> isInlineAssembly [
+
+	^ false
+]
+
+{ #category : 'testing' }
 L2PValue >> isInstruction [
 
 	^ false

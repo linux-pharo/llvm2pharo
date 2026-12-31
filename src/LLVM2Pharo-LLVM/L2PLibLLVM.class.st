@@ -303,6 +303,12 @@ L2PLibLLVM >> initializer: aGlobal [
 	^ self ffiCall: #( ulong LLVMGetInitializer ( ulong aGlobal ) )
 ]
 
+{ #category : 'values' }
+L2PLibLLVM >> inlineAssemblyString: aValue length: lengthHolder [
+
+	^ self ffiCall: #( String LLVMGetInlineAsmAsmString ( ulong aValue, void * lengthHolder ) )
+]
+
 { #category : 'instructions' }
 L2PLibLLVM >> instructionOpcode: anInstruction [
 
