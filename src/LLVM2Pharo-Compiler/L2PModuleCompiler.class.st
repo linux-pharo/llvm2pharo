@@ -35,7 +35,10 @@ Class {
 		'partlyTranslatedFunctions',
 		'reasons',
 		'currentNotes',
-		'currentStops'
+		'currentStops',
+		'relativeData',
+		'dataRelocations',
+		'unplacedGlobals'
 	],
 	#category : 'LLVM2Pharo-Compiler',
 	#package : 'LLVM2Pharo-Compiler'
@@ -85,6 +88,23 @@ L2PModuleCompiler >> assignFunctionNumbers [
 ]
 
 { #category : 'linking' }
+L2PModuleCompiler >> basesIn: aValue [
+	"How often the place of the program's variables is part of the address aValue stands for:
+	once in the address of a variable, not at all in a number or a function number, and by
+	the rules of arithmetic in a sum or a difference of addresses."
+
+	aValue isFunction ifTrue: [ ^ 0 ].
+	aValue isGlobal ifTrue: [ ^ (unplacedGlobals includes: aValue) ifTrue: [ 0 ] ifFalse: [ 1 ] ].
+	aValue isConstantInteger ifTrue: [ ^ 0 ].
+	aValue isUndefined ifTrue: [ ^ 0 ].
+	(aValue isKindOf: L2PConstantExpression) ifTrue: [
+		^ aValue opcode == #add
+			  ifTrue: [ (self basesIn: aValue operands first) + (self basesIn: aValue operands second) ]
+			  ifFalse: [ (self basesIn: aValue operands first) - (self basesIn: aValue operands second) ] ].
+	^ self basesIn: aValue base
+]
+
+{ #category : 'linking' }
 L2PModuleCompiler >> buildMemory [
 	"The bytes of the linear memory from firstDataAddress up to dataEnd, with the globals
 	written. The rest of the memory starts as zeros and is not kept anywhere."
@@ -92,6 +112,7 @@ L2PModuleCompiler >> buildMemory [
 	| base memory |
 	base := self firstDataAddress.
 	memory := ByteArray new: dataLimit - base.
+	dataRelocations := OrderedCollection new.
 	module globals do: [ :each |
 		each isDeclaration ifFalse: [ self write: each initializer at: (addresses at: each) - base into: memory ] ].
 	^ memory
@@ -112,6 +133,7 @@ L2PModuleCompiler >> compile: aModule [
 		initialMemory: self buildMemory;
 		initialMemoryAddress: self firstDataAddress;
 		memorySize: memorySize;
+		dataRelocations: dataRelocations asArray;
 		functionSelectors: self functionTable;
 		selectorsByName: self selectorsByName;
 		signaturesByName: self signaturesByName.
@@ -228,6 +250,8 @@ L2PModuleCompiler >> initialize [
 	stubbedFunctions := OrderedCollection new.
 	partlyTranslatedFunctions := OrderedCollection new.
 	reasons := IdentityDictionary new.
+	relativeData := false.
+	unplacedGlobals := IdentitySet new.
 	selectorBases := Set new
 ]
 
@@ -277,6 +301,7 @@ L2PModuleCompiler >> layOutGlobals [
 			each isDeclaration
 				ifTrue: [
 					self noteUnsupported: 'the external global @' , each name in: 'the module'.
+					unplacedGlobals add: each.
 					addresses at: each put: 0 ]
 				ifFalse: [ place value: each ] ] ].
 	"Leave at least as much room for the stack and the heap as the globals take."
@@ -409,6 +434,23 @@ L2PModuleCompiler >> reasonsFor: aFunction [
 	^ reasons at: aFunction ifAbsent: [ #(  ) ]
 ]
 
+{ #category : 'accessing' }
+L2PModuleCompiler >> relativeData [
+
+	^ relativeData
+]
+
+{ #category : 'accessing' }
+L2PModuleCompiler >> relativeData: aBoolean [
+	"When true, the methods form the address of a variable from the machine's base
+	(L2PMachine>>dataBase) and the address the variable was laid out at, so that one class
+	serves machines whose variables are in different places; and the class lists the words
+	of the initial memory that hold such addresses (dataRelocations). A trial: see decision
+	0021 of the linux-pharo repository."
+
+	relativeData := aBoolean
+]
+
 { #category : 'linking' }
 L2PModuleCompiler >> requiredSelectors [
 	"See L2PMachine class>>requiredSelectors."
@@ -494,6 +536,12 @@ L2PModuleCompiler >> write: aConstant at: anAddress into: aByteArray [
 	size := aConstant type byteSize.
 	(aConstant type isInteger or: [ aConstant type isPointer ]) ifFalse: [
 		^ self noteUnsupported: 'a global initializer of type ' , aConstant type printString in: 'the module' ].
+	(relativeData and: [ aConstant isConstantInteger not ]) ifTrue: [
+		| bases |
+		bases := self basesIn: aConstant.
+		(bases = 1 and: [ size = 4 ]) ifTrue: [ dataRelocations add: anAddress ].
+		(bases = 0 or: [ bases = 1 and: [ size = 4 ] ]) ifFalse: [
+			self noteUnsupported: 'a global initializer that holds the base of the data ' , bases printString , ' times in ' , size printString , ' bytes' in: 'the module' ] ].
 	aByteArray
 		perform: (#( #uint8AtOffset:put: #uint16AtOffset:put: nil #uint32AtOffset:put: nil nil nil #uint64AtOffset:put: ) at: size)
 		with: anAddress

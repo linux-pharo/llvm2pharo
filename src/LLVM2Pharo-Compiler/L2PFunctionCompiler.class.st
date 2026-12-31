@@ -1408,6 +1408,12 @@ L2PFunctionCompiler >> push: aValue [
 		^ builder pushLiteral: (aValue type isBoolean
 				   ifTrue: [ false ]
 				   ifFalse: [ 0 ]) ].
+	(linker relativeData and: [ (linker basesIn: aValue) ~= 0 ]) ifTrue: [
+		(linker basesIn: aValue) = 1 ifFalse: [ self unsupported: 'an address that holds the base of the data more than once' ].
+		^ builder
+			  pushInstVar: 4;
+			  pushLiteral: (linker addressOf: aValue);
+			  send: #+ ].
 	builder pushLiteral: (linker addressOf: aValue)
 ]
 

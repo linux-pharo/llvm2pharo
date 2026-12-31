@@ -4,8 +4,9 @@ I am the machine that translated functions run on. Every function of a translate
 - memory: the linear memory, one ByteArray. C addresses are byte offsets into it. Address 0 is the null pointer; the first bytes are never handed out.
 - stackPointer: the top of the C stack inside the linear memory. It grows downwards from the end. Only objects whose address is taken live there; everything else is in method temporaries.
 - functionTable: selectors by function number. A function pointer is a function number, and an indirect call looks the selector up here.
+- dataBase: how far this machine's variables are from where the program was laid out; 0 unless the program was translated to take its addresses from here (L2PModuleCompiler>>relativeData:) and started with newAt:.
 
-Translated code reads these three instance variables by position, so their order must not change.
+Translated code reads these four instance variables by position, so their order must not change.
 
 My subclasses are created by L2PModuleCompiler, which also fills the class-side variables: the size of the linear memory, the bytes it starts with (only the range the globals are in, laid out and initialized; the rest is zeros and is not kept), the function table, and the selector of each function by its C name.
 "
@@ -15,7 +16,8 @@ Class {
 	#instVars : [
 		'memory',
 		'stackPointer',
-		'functionTable'
+		'functionTable',
+		'dataBase'
 	],
 	#classInstVars : [
 		'initialMemory',
@@ -24,11 +26,26 @@ Class {
 		'signaturesByName',
 		'requiredSelectors',
 		'initialMemoryAddress',
-		'memorySize'
+		'memorySize',
+		'dataRelocations'
 	],
 	#category : 'LLVM2Pharo-Runtime',
 	#package : 'LLVM2Pharo-Runtime'
 }
+
+{ #category : 'accessing' }
+L2PMachine class >> dataRelocations [
+	"Where the initial memory holds addresses of the program's own variables: offsets into
+	initialMemory of 32-bit words. A machine whose variables are moved adds its base to each."
+
+	^ dataRelocations ifNil: [ #(  ) ]
+]
+
+{ #category : 'accessing' }
+L2PMachine class >> dataRelocations: anArray [
+
+	dataRelocations := anArray
+]
 
 { #category : 'accessing' }
 L2PMachine class >> functionSelectors [
@@ -88,6 +105,14 @@ L2PMachine class >> missingSelectors [
 	first (requiredSelectors says what each stands for)."
 
 	^ (self requiredSelectors keys reject: [ :each | self canUnderstand: each ]) asSortedCollection asArray
+]
+
+{ #category : 'instance creation' }
+L2PMachine class >> newAt: aBase [
+	"A machine whose variables are aBase bytes above where the program was laid out. The
+	program must have been translated with relativeData: true."
+
+	^ self new moveDataTo: aBase
 ]
 
 { #category : 'instance creation' }
@@ -214,6 +239,7 @@ L2PMachine >> initialize [
 
 	super initialize.
 	memory := self class newMemory.
+	dataBase := 0.
 	stackPointer := memory size.
 	functionTable := self class functionSelectors
 ]
@@ -222,6 +248,25 @@ L2PMachine >> initialize [
 L2PMachine >> memory [
 
 	^ memory
+]
+
+{ #category : 'initialization' }
+L2PMachine >> moveDataTo: aBase [
+
+	| first initial |
+	initial := self class initialMemory.
+	first := self class initialMemoryAddress.
+	memory := ByteArray new: self class memorySize.
+	memory
+		replaceFrom: aBase + first + 1
+		to: aBase + first + initial size
+		with: initial
+		startingAt: 1.
+	self class dataRelocations do: [ :offset |
+		| address |
+		address := aBase + first + offset.
+		memory uint32AtOffset: address put: (memory uint32AtOffset: address) + aBase ].
+	dataBase := aBase
 ]
 
 { #category : 'calling' }

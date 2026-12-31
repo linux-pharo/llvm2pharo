@@ -73,6 +73,29 @@ L2PReferenceTest >> assertSameAsReference: aFunctionName in: aProgramName [
 ]
 
 { #category : 'tests' }
+L2PReferenceTest >> testAddressesRelativeToABase [
+	"Every call of both programs answers what the reference answered when the methods form
+	addresses from the machine's base: with the variables where they were laid out, and
+	with them moved. The calls of one program are made in the order of the reference, on one
+	machine."
+
+	self timeLimit: 2 minutes.
+	#( 'basics' 'control' ) do: [ :program |
+		| compiler machineClass |
+		compiler := L2PModuleCompiler new.
+		compiler relativeData: true.
+		(L2PFixtures layoutFileNamed: program) ifNotNil: [ :file | compiler layoutFile: file ].
+		machineClass := compiler compile: (L2PBitcodeReader readFile: (L2PFixtures bitcodeNamed: program)).
+		#( 0 65536 ) do: [ :base |
+			| machine |
+			machine := machineClass newAt: base.
+			(self class expectedCallsOf: program) do: [ :each |
+				self
+					assert: (machine call: each first withArguments: (each copyFrom: 2 to: each size - 1))
+					equals: each last ] ] ]
+]
+
+{ #category : 'tests' }
 L2PReferenceTest >> testAtomicOperations [
 
 	self assertSameAsReference: 'atomics' in: 'control'
