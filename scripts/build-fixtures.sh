@@ -9,7 +9,10 @@ set -eu
 
 NODE=${NODE:-node}
 CASES_PER_FUNCTION=${CASES_PER_FUNCTION:-1000}
-FLAGS="--target=wasm32-unknown-unknown -O2 -nostdlib"
+# The kernel is built with these three -f flags. Without -fno-strict-overflow,
+# signed overflow is undefined and two correct compilers may answer differently.
+FLAGS="--target=wasm32-unknown-unknown -O2 -nostdlib \
+	-fno-strict-overflow -fno-strict-aliasing -fno-delete-null-pointer-checks"
 
 mkdir -p "$ROOT/build/c"
 for source in "$ROOT"/tests/c/*.c; do

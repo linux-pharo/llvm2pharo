@@ -77,3 +77,10 @@ Dated notes on what was tried, newest last. Failures stay in.
   temporaries, 13 literals and 306 bytes of bytecode. It has 47 instructions;
   kernel functions are routinely larger, so sharing temporaries between
   values that are not alive at the same time comes next after coverage.
+- **The reference inputs stepped on undefined behaviour.** `func_ptr` calls
+  `op_sub` with INT_MIN, a signed overflow. The WebAssembly reference and
+  the translation agreed, but a native `clang -O2` build answered differently
+  for 4 of the 1,000 inputs. The test C is now compiled with
+  `-fno-strict-overflow`, as the kernel is, which defines the wrap-around;
+  `-fno-strict-aliasing` and `-fno-delete-null-pointer-checks` are added for
+  the same reason: the tests should see the C dialect the kernel is written in.
