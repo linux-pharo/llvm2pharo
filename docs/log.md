@@ -55,3 +55,25 @@ Dated notes on what was tried, newest last. Failures stay in.
   `bitAnd:` with a large integer argument leaves the fast path whatever the
   receiver is. `struct_ptr` is slow for the same reason, not because of its
   memory accesses.
+- Isolated the 64-bit cost (`scripts/measure.sh` now times it): adding two
+  small integers and wrapping with `bitAnd:` takes about 2 to 3 ns with the
+  32-bit mask and about 205 ns with the 64-bit mask, on values that never
+  leave the SmallInteger range.
+- **Changed**: for types wider than 60 bits the wrap is now behind a test. A
+  sum or product that is still a SmallInteger needs no wrap; a difference or
+  a sign-extended value needs one only when negative. Same run conditions:
+
+  | Case | Before | After |
+  |---|---|---|
+  | `struct_ptr` | 2,400 ns | 280 ns |
+  | `mul64`, small values | 495 ns | 70 ns |
+  | `mul64`, large values | 2,093 ns | 2,433 ns |
+
+  Values at or above 2^60 are still large integers and still slow. A negative
+  64-bit number is always one of those in this unsigned representation;
+  whether 64-bit values should be kept signed instead is open.
+- The translated methods are small next to the method limits (63
+  temporaries, 60 literals for the JIT): the largest, `mix_loop`, has 43
+  temporaries, 13 literals and 306 bytes of bytecode. It has 47 instructions;
+  kernel functions are routinely larger, so sharing temporaries between
+  values that are not alive at the same time comes next after coverage.

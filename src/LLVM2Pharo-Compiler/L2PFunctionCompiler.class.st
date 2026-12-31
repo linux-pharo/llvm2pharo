@@ -30,14 +30,16 @@ Class {
 }
 
 { #category : 'emitting - helpers' }
-L2PFunctionCompiler >> binary: anInstruction send: aSelector wrap: aBoolean [
+L2PFunctionCompiler >> binary: anInstruction send: aSelector wrap: aWrapSelector [
+	"aWrapSelector says how the result can leave the range of the type: nil when it cannot,
+	#wrapGrownTo: for a sum or a product, #wrapSignedTo: for a difference."
 
 	(self isPlainInteger: anInstruction type) ifFalse: [
 		^ self unsupported: anInstruction opcode , ' on ' , anInstruction type printString ].
 	self push: anInstruction operands first.
 	self push: anInstruction operands second.
 	builder send: aSelector.
-	aBoolean ifTrue: [ self wrapTo: anInstruction type ].
+	aWrapSelector ifNotNil: [ self perform: aWrapSelector with: anInstruction type ].
 	self storeResultOf: anInstruction
 ]
 
@@ -102,7 +104,7 @@ L2PFunctionCompiler >> emit: anInstruction [
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitAdd: anInstruction [
 
-	self binary: anInstruction send: #+ wrap: true
+	self binary: anInstruction send: #+ wrap: #wrapGrownTo:
 ]
 
 { #category : 'emitting - memory' }
@@ -126,7 +128,7 @@ L2PFunctionCompiler >> emitAlloca: anInstruction [
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitAnd: anInstruction [
 
-	self binary: anInstruction send: #bitAnd: wrap: false
+	self binary: anInstruction send: #bitAnd: wrap: nil
 ]
 
 { #category : 'emitting - arithmetic' }
@@ -140,7 +142,7 @@ L2PFunctionCompiler >> emitAshr: anInstruction [
 	builder
 		pushLiteral: amount value negated;
 		send: #bitShift:.
-	self wrapTo: anInstruction type.
+	self wrapSignedTo: anInstruction type.
 	self storeResultOf: anInstruction
 ]
 
@@ -263,13 +265,13 @@ L2PFunctionCompiler >> emitLshr: anInstruction [
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitMul: anInstruction [
 
-	self binary: anInstruction send: #* wrap: true
+	self binary: anInstruction send: #* wrap: #wrapGrownTo:
 ]
 
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitOr: anInstruction [
 
-	self binary: anInstruction send: #bitOr: wrap: false
+	self binary: anInstruction send: #bitOr: wrap: nil
 ]
 
 { #category : 'emitting - control' }
@@ -316,7 +318,7 @@ L2PFunctionCompiler >> emitSext: anInstruction [
 	(self isPlainInteger: anInstruction operands first type) ifFalse: [
 		^ self unsupported: 'sext from ' , anInstruction operands first type printString ].
 	self pushSigned: anInstruction operands first.
-	self wrapTo: anInstruction type.
+	self wrapSignedTo: anInstruction type.
 	self storeResultOf: anInstruction
 ]
 
@@ -375,7 +377,7 @@ L2PFunctionCompiler >> emitStore: anInstruction [
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitSub: anInstruction [
 
-	self binary: anInstruction send: #- wrap: true
+	self binary: anInstruction send: #- wrap: #wrapSignedTo:
 ]
 
 { #category : 'emitting - arithmetic' }
@@ -391,13 +393,13 @@ L2PFunctionCompiler >> emitTrunc: anInstruction [
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitUdiv: anInstruction [
 
-	self binary: anInstruction send: #// wrap: false
+	self binary: anInstruction send: #// wrap: nil
 ]
 
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitXor: anInstruction [
 
-	self binary: anInstruction send: #bitXor: wrap: false
+	self binary: anInstruction send: #bitXor: wrap: nil
 ]
 
 { #category : 'emitting - arithmetic' }
@@ -538,6 +540,42 @@ L2PFunctionCompiler >> storeResultOf: anInstruction [
 L2PFunctionCompiler >> unsupported: aString [
 
 	linker noteUnsupported: aString in: function name
+]
+
+{ #category : 'emitting - helpers' }
+L2PFunctionCompiler >> wrapGrownTo: aType [
+	"Wrap a value that is not negative but may have grown past the width: a sum or a product.
+	Up to 60 bits the mask is a SmallInteger and bitAnd: is fast. A wider mask is a large
+	integer, and bitAnd: with it is slow even for a small receiver, so first check whether the
+	value is still a SmallInteger: then it is below 2^60 and needs no wrapping."
+
+	| done |
+	aType mask isLarge ifFalse: [ ^ self wrapTo: aType ].
+	done := self newLabel.
+	builder
+		pushDup;
+		pushLiteral: SmallInteger maxVal;
+		send: #<=;
+		jumpAheadTo: done if: true.
+	self wrapTo: aType.
+	builder jumpAheadTarget: done
+]
+
+{ #category : 'emitting - helpers' }
+L2PFunctionCompiler >> wrapSignedTo: aType [
+	"Wrap a value that fits the width but may be negative: a difference, a signed value.
+	For a wide type, only a negative value needs the slow large-integer bitAnd:."
+
+	| done |
+	aType mask isLarge ifFalse: [ ^ self wrapTo: aType ].
+	done := self newLabel.
+	builder
+		pushDup;
+		pushLiteral: 0;
+		send: #<;
+		jumpAheadTo: done if: false.
+	self wrapTo: aType.
+	builder jumpAheadTarget: done
 ]
 
 { #category : 'emitting - helpers' }
