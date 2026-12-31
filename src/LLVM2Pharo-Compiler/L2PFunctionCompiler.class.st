@@ -611,11 +611,11 @@ L2PFunctionCompiler >> emitIf: trueBlock else: falseBlockOrNil [
 
 { #category : 'emitting - control' }
 L2PFunctionCompiler >> emitInlineAssemblyCall: anInstruction [
-	"Empty assembler text does nothing: C code uses it to hide a value from the optimizer.
-	The value goes in and comes out unchanged."
+	"Assembler text without an instruction does nothing: C code uses it to hide a value
+	from the optimizer. The value goes in and comes out unchanged."
 
 	"Any other assembler text is for the machine the bitcode was compiled for: left to the host."
-	anInstruction callee template isEmpty ifFalse: [
+	(self isAssemblyWithoutInstructions: anInstruction callee template) ifFalse: [
 		^ self emitHostCall: anInstruction callee template for: anInstruction ].
 	anInstruction hasResult ifFalse: [ ^ self ].
 	anInstruction operands size = 1 ifFalse: [
@@ -1508,6 +1508,18 @@ L2PFunctionCompiler >> pushNegatedShiftAmount: aValue [
 	builder pushLiteral: 0.
 	self pushUnsigned: aValue.
 	builder send: #-
+]
+
+{ #category : 'emitting - helpers' }
+L2PFunctionCompiler >> isAssemblyWithoutInstructions: aString [
+	"Whether the text of an inline assembly is empty or holds only comments, which start
+	with # in the assembler of the triple the bitcode is compiled for. Some C code writes
+	a comment there to say why the value is hidden."
+
+	^ aString lines allSatisfy: [ :each |
+		  | line |
+		  line := each trimBoth.
+		  line isEmpty or: [ line first = $# ] ]
 ]
 
 { #category : 'emitting - helpers' }

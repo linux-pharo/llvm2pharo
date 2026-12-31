@@ -142,6 +142,7 @@ unsigned long long bits(unsigned long long a, unsigned long long b, unsigned n)
 	unsigned product, i;
 
 	__asm__("" : "=r"(low) : "0"(low));
+	__asm__("# a comment is not an instruction" : "=r"(half) : "0"(half));
 	r = __builtin_bswap32(low) ^ ((unsigned long long)__builtin_bswap16(half) << 40);
 	r += (low << (n & 31)) | (low >> (-n & 31));
 	r ^= (a << (n & 63)) | (a >> (-n & 63));

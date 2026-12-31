@@ -33,7 +33,8 @@ as it happens, including what does not work yet and what was tried and dropped.
   umin umax abs bswap fshl fshr stacksave stackrestore ctlz cttz ctpop usub.sat uadd.sat ucmp scmp
   memcpy memmove memset`, the checked additions, subtractions and
   multiplications, `fence atomicrmw cmpxchg` (one CPU: a read and a write),
-  `bitreverse`, `unreachable`, empty inline assembly, integers up to 64
+  `bitreverse`, `unreachable`, inline assembly that is empty or only a
+  comment, integers up to 64
   bits, globals initialized with integers, addresses and function pointers.
 - Values share method temporaries: a value has one only while it is alive.
   When more than about 40 are alive at once, the rest go to an array the
