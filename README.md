@@ -31,7 +31,8 @@ as it happens, including what does not work yet and what was tried and dropped.
   getelementptr alloca`, `extractvalue`, direct, indirect and variadic `call`,
   the intrinsics `llvm.lifetime.*`, `va_start va_end va_copy ptrmask smin smax
   umin umax abs bswap fshl usub.sat ssub.with.overflow uadd.with.overflow
-  umul.with.overflow memcpy memset`, empty inline assembly, integers up to 64
+  umul.with.overflow ucmp memcpy memset`, `unreachable`, empty inline assembly,
+  integers up to 64
   bits, globals initialized with integers, addresses and function pointers.
 - Values share method temporaries: a value has one only while it is alive.
   When more than about 40 are alive at once, the rest go to an array the

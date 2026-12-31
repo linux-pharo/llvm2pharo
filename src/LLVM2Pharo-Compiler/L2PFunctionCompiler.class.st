@@ -360,7 +360,7 @@ L2PFunctionCompiler >> emitIntrinsic: anInstruction [
 	name := anInstruction callee name.
 	(name beginsWith: 'llvm.lifetime.') ifTrue: [ ^ self ].
 	(name beginsWith: 'llvm.va_end') ifTrue: [ ^ self ].
-	#( 'llvm.va_start' #emitVariableArgumentsStart: 'llvm.va_copy' #emitVariableArgumentsCopy: 'llvm.ptrmask.' #emitPointerMask: 'llvm.smin.' #emitSignedMinimum: 'llvm.smax.' #emitSignedMaximum: 'llvm.umin.' #emitUnsignedMinimum: 'llvm.umax.' #emitUnsignedMaximum: 'llvm.abs.' #emitAbsolute: 'llvm.usub.sat.' #emitSaturatingSubtraction: 'llvm.ssub.with.overflow.' #emitSignedSubtractionWithOverflow: 'llvm.uadd.with.overflow.' #emitUnsignedAdditionWithOverflow: 'llvm.umul.with.overflow.' #emitUnsignedMultiplicationWithOverflow: 'llvm.memcpy.' #emitMemoryCopy: 'llvm.memset.' #emitMemoryFill: 'llvm.bswap.' #emitByteSwap: 'llvm.fshl.' #emitFunnelShiftLeft: )
+	#( 'llvm.va_start' #emitVariableArgumentsStart: 'llvm.va_copy' #emitVariableArgumentsCopy: 'llvm.ptrmask.' #emitPointerMask: 'llvm.ucmp.' #emitUnsignedThreeWayComparison: 'llvm.smin.' #emitSignedMinimum: 'llvm.smax.' #emitSignedMaximum: 'llvm.umin.' #emitUnsignedMinimum: 'llvm.umax.' #emitUnsignedMaximum: 'llvm.abs.' #emitAbsolute: 'llvm.usub.sat.' #emitSaturatingSubtraction: 'llvm.ssub.with.overflow.' #emitSignedSubtractionWithOverflow: 'llvm.uadd.with.overflow.' #emitUnsignedAdditionWithOverflow: 'llvm.umul.with.overflow.' #emitUnsignedMultiplicationWithOverflow: 'llvm.memcpy.' #emitMemoryCopy: 'llvm.memset.' #emitMemoryFill: 'llvm.bswap.' #emitByteSwap: 'llvm.fshl.' #emitFunnelShiftLeft: )
 		pairsDo: [ :prefix :selector |
 			(name beginsWith: prefix) ifTrue: [
 				^ (anInstruction operands allSatisfy: [ :each |
@@ -718,6 +718,16 @@ L2PFunctionCompiler >> emitUdiv: anInstruction [
 	self binary: anInstruction send: #// wrap: nil
 ]
 
+{ #category : 'emitting - control' }
+L2PFunctionCompiler >> emitUnreachable: anInstruction [
+	"The program said it never gets here. If it does, stop it."
+
+	builder
+		pushReceiver;
+		send: #unreachable;
+		returnTop
+]
+
 { #category : 'emitting - intrinsics' }
 L2PFunctionCompiler >> emitUnsignedAdditionWithOverflow: anInstruction [
 
@@ -740,6 +750,21 @@ L2PFunctionCompiler >> emitUnsignedMinimum: anInstruction [
 L2PFunctionCompiler >> emitUnsignedMultiplicationWithOverflow: anInstruction [
 
 	self unsignedWithOverflow: anInstruction send: #*
+]
+
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> emitUnsignedThreeWayComparison: anInstruction [
+	"ucmp(a, b): -1, 0 or 1 as a is below, equal to or above b."
+
+	#( #> #< ) do: [ :selector |
+		self push: anInstruction operands first.
+		self push: anInstruction operands second.
+		builder
+			send: selector;
+			send: #asBit ].
+	builder send: #-.
+	self wrapSignedTo: anInstruction type.
+	self storeResultOf: anInstruction
 ]
 
 { #category : 'emitting - arithmetic' }

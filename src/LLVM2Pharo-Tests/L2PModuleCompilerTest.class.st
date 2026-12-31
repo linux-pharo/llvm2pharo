@@ -28,8 +28,8 @@ L2PModuleCompilerTest >> testEachMachineHasItsOwnMemory [
 	machineClass := L2PReferenceTest machineClass.
 	first := machineClass new.
 	second := machineClass new.
-	first memory uint8AtOffset: 2000 put: 7.
-	self assert: (second memory uint8AtOffset: 2000) equals: 0.
+	first memory uint8AtOffset: 70000 put: 7.
+	self assert: (second memory uint8AtOffset: 70000) equals: 0.
 	self assert: first stackPointer equals: first memory size
 ]
 
@@ -39,7 +39,7 @@ L2PModuleCompilerTest >> testFunctionPointersInDataAreFunctionNumbers [
 	| machineClass machine tableAddress |
 	machineClass := L2PReferenceTest machineClass.
 	machine := machineClass new.
-	tableAddress := 1024.
+	tableAddress := 65536.
 	self
 		assert: ((0 to: 3) collect: [ :index |
 				 machineClass functionSelectors at: (machine memory uint32AtOffset: tableAddress + (index * 4)) ]) asArray

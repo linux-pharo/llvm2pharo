@@ -41,7 +41,17 @@ function argument(type) {
 const toWasm = (type, value) => (type === 'i32' ? Number(BigInt.asIntN(32, value)) : BigInt.asIntN(64, value));
 const fromWasm = (type, value) => (type === 'i32' ? BigInt(value >>> 0) : BigInt.asUintN(64, value));
 
-const { instance } = await WebAssembly.instantiate(readFileSync(wasmPath), {});
+// A program may call functions it does not contain (the rest of a kernel, say). Give each
+// such import a stub that fails loudly, so that a call that reaches one is noticed.
+const module = await WebAssembly.compile(readFileSync(wasmPath));
+const imports = {};
+for (const { module: from, name, kind } of WebAssembly.Module.imports(module)) {
+	if (kind !== 'function') throw new Error(`cannot provide the imported ${kind} ${from}.${name}`);
+	(imports[from] ??= {})[name] = () => {
+		throw new Error(`the program called ${name}, which it does not contain`);
+	};
+}
+const instance = await WebAssembly.instantiate(module, imports);
 const lines = [];
 for (const line of readFileSync(casesPath, 'utf8').split('\n')) {
 	const text = line.replace(/#.*/, '').trim();

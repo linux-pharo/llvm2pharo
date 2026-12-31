@@ -95,9 +95,11 @@ L2PModuleCompiler >> compile: aModule [
 
 { #category : 'linking' }
 L2PModuleCompiler >> firstDataAddress [
-	"Low addresses stay unused, so that a null pointer and small offsets from it are never valid data."
+	"The first 64 KiB stay unused, so that a null pointer and small offsets from it are never
+	valid data. Kernel code relies on that: it treats an address below the page size as a
+	pointer that cannot be followed."
 
-	^ 1024
+	^ 65536
 ]
 
 { #category : 'linking' }

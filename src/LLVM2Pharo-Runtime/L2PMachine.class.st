@@ -96,3 +96,11 @@ L2PMachine >> stackPointer [
 
 	^ stackPointer
 ]
+
+{ #category : 'calling' }
+L2PMachine >> unreachable [
+	"Translated code sends this where the program has an `unreachable`: a place it promised
+	never to get to, such as after a call that does not return."
+
+	^ self error: 'The program reached a place it declared unreachable'
+]
