@@ -32,7 +32,11 @@ L2PReferenceTest class >> machineClassOf: aProgramName [
 
 	^ (machineClasses ifNil: [ machineClasses := Dictionary new ])
 		  at: aProgramName
-		  ifAbsentPut: [ L2PModuleCompiler compileFile: (L2PFixtures bitcodeNamed: aProgramName) ]
+		  ifAbsentPut: [
+			  | compiler |
+			  compiler := L2PModuleCompiler new.
+			  (L2PFixtures layoutFileNamed: aProgramName) ifNotNil: [ :file | compiler layoutFile: file ].
+			  compiler compile: (L2PBitcodeReader readFile: (L2PFixtures bitcodeNamed: aProgramName)) ]
 ]
 
 { #category : 'fixtures' }
@@ -120,6 +124,12 @@ L2PReferenceTest >> testMemmoveBitCountsAndCheckedArithmetic [
 L2PReferenceTest >> testMultiply64 [
 
 	self assertSameAsReference: 'mul64'
+]
+
+{ #category : 'tests' }
+L2PReferenceTest >> testSectionBetweenBoundarySymbols [
+
+	self assertSameAsReference: 'sections' in: 'control'
 ]
 
 { #category : 'tests' }

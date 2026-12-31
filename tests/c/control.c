@@ -254,3 +254,28 @@ int many_arguments(int a, int b, unsigned which)
 	return six_table[which & 1](a, b, a ^ b, a + b, a - b, 7)
 	     + six_table[(which >> 1) & 1](b, a, 1, 2, 3, (int)which);
 }
+
+/* a table gathered in a section and walked between its boundary symbols: how the
+ * kernel finds its initcalls. tests/c/control.sections says where the section goes. */
+struct entry {
+	int key;
+	int weight;
+};
+
+#define ENTRY(k, w) \
+	static const struct entry entry_##k __attribute__((used, section("entries"))) = { k, w }
+ENTRY(1, 10);
+ENTRY(2, 300);
+ENTRY(3, 7);
+
+extern const struct entry __start_entries[], __stop_entries[];
+
+int sections(int key, int scale)
+{
+	const struct entry *e;
+	int r = (int)(__stop_entries - __start_entries);
+
+	for (e = __start_entries; e < __stop_entries; e++)
+		r += (e->key == (key & 3) ? scale : 1) * e->weight;
+	return r;
+}

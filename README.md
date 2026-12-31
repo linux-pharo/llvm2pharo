@@ -19,7 +19,7 @@ as it happens, including what does not work yet and what was tried and dropped.
   Pharo objects: globals with their initializers, functions, basic blocks,
   instructions and operands.
 - Translating functions to methods and running them in the same image.
-  Eleven small C functions (`tests/c/basics.c`, `tests/c/control.c`: loops,
+  Fifteen small C functions (`tests/c/basics.c`, `tests/c/control.c`: loops,
   a struct on the C stack, function pointers from a table in data, 64-bit
   arithmetic, a switch, signed and unsigned comparisons, shifts) give the same
   results as a reference run for 1,000 generated inputs each. The reference
@@ -30,9 +30,10 @@ as it happens, including what does not work yet and what was tried and dropped.
   inttoptr freeze`, `select`, `phi`, `br`, `switch`, `ret`, `load store
   getelementptr alloca`, `extractvalue`, direct, indirect and variadic `call`,
   the intrinsics `llvm.lifetime.*`, `va_start va_end va_copy ptrmask smin smax
-  umin umax abs bswap fshl usub.sat ssub.with.overflow uadd.with.overflow
-  umul.with.overflow ucmp memcpy memset`, `unreachable`, empty inline assembly,
-  integers up to 64
+  umin umax abs bswap fshl ctlz cttz ctpop usub.sat uadd.sat ucmp scmp
+  memcpy memmove memset`, the checked additions, subtractions and
+  multiplications, `fence atomicrmw cmpxchg` (one CPU: a read and a write),
+  `unreachable`, empty inline assembly, integers up to 64
   bits, globals initialized with integers, addresses and function pointers.
 - Values share method temporaries: a value has one only while it is alive.
   When more than about 40 are alive at once, the rest go to an array the
@@ -44,6 +45,15 @@ as it happens, including what does not work yet and what was tried and dropped.
   That check lives in the
   [linux-pharo](https://github.com/linux-pharo/linux-pharo) repository
   (`checks/kernel-lib`), because the kernel is GPL and this tool is MIT.
+- A whole kernel as one module: the Linux/Wasm kernel (9,751 functions,
+  linked with `llvm-link`) is translated without being run. 9,748 functions
+  become methods; three are refused (128-bit integers, `llvm.bitreverse`)
+  and get a method that fails when called. Globals are placed by section,
+  with the symbols at the section borders, from a small text file that
+  stands in for the linker script (`L2PModuleCompiler>>layoutFile:`).
+  Assembler text and intrinsics that belong to another machine become sends
+  the host has to implement (`hostHooks`). `scripts/report.sh` prints the
+  numbers.
 - Counting what a set of bitcode files needs and what of it is missing
   (`scripts/census.sh`), and comparing any translated program with a
   reference run (`scripts/compare.sh`). The count is how the next thing to
@@ -57,8 +67,9 @@ as it happens, including what does not work yet and what was tried and dropped.
 
 **Does not work yet**
 
-- Most of LLVM IR: `memmove`, 128-bit integers, `ctlz`, real inline
-  assembly, and whatever else the kernel turns out to need. These are added in the order
+- 128-bit integers, `llvm.bitreverse`, floating point, vectors.
+- Running that whole kernel: there is no `arch/pharo` yet, and 316 of its
+  methods have more literals than the JIT of a released VM accepts (60). These are added in the order
   of how often the kernel uses them, once it can be compiled to bitcode.
 - Speed. It is 10 to 100 times slower than the WebAssembly reference on the
   test functions (`scripts/measure.sh`); values beyond 2^60 in either
@@ -151,7 +162,7 @@ the VM cannot answer. With a newer VM the fallback is not installed.
 | `src/LLVM2Pharo-Tests` | SUnit tests |
 | `tests/c` | C sources the tests are built from, and which functions to compare |
 | `tests/reference` | The reference run: the WebAssembly build of a test program, driven by node |
-| `scripts` | One command per task: `get-vm.sh`, `get-image.sh`, `test.sh`, `listing.sh`, `census.sh` (count what bitcode files need), `compare.sh` (translate a program and compare it with a reference run), `measure.sh`, `breakdown.sh` (what single operations cost), `jit-code.sh` (the machine code the JIT wrote), and `normalize.sh` (rewrite `src/` the way Pharo writes Tonel) |
+| `scripts` | One command per task: `get-vm.sh`, `get-image.sh`, `test.sh`, `listing.sh`, `census.sh` (count what bitcode files need), `compare.sh` (translate a program and compare it with a reference run), `report.sh` (translate a whole program without running it and print the numbers), `measure.sh`, `breakdown.sh` (what single operations cost), `jit-code.sh` (the machine code the JIT wrote), and `normalize.sh` (rewrite `src/` the way Pharo writes Tonel) |
 
 ## Documentation
 

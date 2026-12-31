@@ -32,6 +32,17 @@ L2PFixtures class >> expectedCallsNamed: aName [
 ]
 
 { #category : 'accessing' }
+L2PFixtures class >> layoutFileNamed: aName [
+	"The layout rules that go with a test program, or nil when it has none."
+
+	| file |
+	file := self rootDirectory / 'tests' / 'c' / (aName , '.sections').
+	^ file exists
+		  ifTrue: [ file fullName ]
+		  ifFalse: [ nil ]
+]
+
+{ #category : 'accessing' }
 L2PFixtures class >> rootDirectory [
 
 	^ (OSEnvironment current

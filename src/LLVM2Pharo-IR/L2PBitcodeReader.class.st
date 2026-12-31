@@ -80,6 +80,7 @@ L2PBitcodeReader >> buildModule [
 		pointerBytes: (llvm pointerSize: dataLayout).
 	self globalRefsDo: [ :each | self declareGlobal: each ].
 	self functionRefsDo: [ :each | self declareFunction: each ].
+	self declareAliases.
 	self globalRefsDo: [ :each | self fillGlobal: each ].
 	self functionRefsDo: [ :each | self fillFunction: each ]
 ]
@@ -133,6 +134,21 @@ L2PBitcodeReader >> constantExpressionAt: aRef [
 ]
 
 { #category : 'building' }
+L2PBitcodeReader >> declareAliases [
+	"An alias is another name for a function or a global. Wherever it is used, use what it
+	stands for."
+
+	| ref |
+	ref := llvm firstGlobalAlias: moduleRef.
+	[ ref = 0 ] whileFalse: [
+		| target |
+		target := self valueAt: (llvm aliasee: ref).
+		values at: ref put: target.
+		module aliases at: (llvm valueName: ref) put: target.
+		ref := llvm nextGlobalAlias: ref ]
+]
+
+{ #category : 'building' }
 L2PBitcodeReader >> declareFunction: aRef [
 
 	| function |
@@ -165,6 +181,7 @@ L2PBitcodeReader >> declareGlobal: aRef [
 		name: (llvm valueName: aRef);
 		type: (self typeAt: (llvm typeOf: aRef));
 		valueType: (self typeAt: (llvm globalValueType: aRef));
+		section: (llvm sectionOf: aRef);
 		isConstant: (llvm isGlobalConstant: aRef) ~= 0.
 	alignment := llvm alignmentOf: aRef.
 	global alignment: (alignment = 0

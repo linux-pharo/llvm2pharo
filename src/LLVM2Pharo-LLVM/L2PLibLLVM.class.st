@@ -97,6 +97,12 @@ L2PLibLLVM >> aggregateElement: aConstant at: anIndex [
 ]
 
 { #category : 'values' }
+L2PLibLLVM >> aliasee: anAlias [
+
+	^ self ffiCall: #( ulong LLVMAliasGetAliasee ( ulong anAlias ) )
+]
+
+{ #category : 'values' }
 L2PLibLLVM >> alignmentOf: aGlobalOrInstruction [
 
 	^ self ffiCall: #( uint LLVMGetAlignment ( ulong aGlobalOrInstruction ) )
@@ -260,6 +266,12 @@ L2PLibLLVM >> firstGlobal: aModule [
 	^ self ffiCall: #( ulong LLVMGetFirstGlobal ( ulong aModule ) )
 ]
 
+{ #category : 'modules' }
+L2PLibLLVM >> firstGlobalAlias: aModule [
+
+	^ self ffiCall: #( ulong LLVMGetFirstGlobalAlias ( ulong aModule ) )
+]
+
 { #category : 'functions' }
 L2PLibLLVM >> firstInstruction: aBlock [
 
@@ -378,6 +390,12 @@ L2PLibLLVM >> nextGlobal: aGlobal [
 	^ self ffiCall: #( ulong LLVMGetNextGlobal ( ulong aGlobal ) )
 ]
 
+{ #category : 'modules' }
+L2PLibLLVM >> nextGlobalAlias: anAlias [
+
+	^ self ffiCall: #( ulong LLVMGetNextGlobalAlias ( ulong anAlias ) )
+]
+
 { #category : 'functions' }
 L2PLibLLVM >> nextInstruction: anInstruction [
 
@@ -443,6 +461,13 @@ L2PLibLLVM >> pointerSize: aTargetData [
 L2PLibLLVM >> returnType: aFunctionType [
 
 	^ self ffiCall: #( ulong LLVMGetReturnType ( ulong aFunctionType ) )
+]
+
+{ #category : 'values' }
+L2PLibLLVM >> sectionOf: aGlobal [
+	"The name of the section the global was put in by its source, or nil."
+
+	^ self ffiCall: #( String LLVMGetSection ( ulong aGlobal ) )
 ]
 
 { #category : 'types' }

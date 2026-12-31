@@ -9,6 +9,21 @@ Class {
 }
 
 { #category : 'tests' }
+L2PModuleCompilerTest >> testAFunctionThatCannotBeTranslatedCanBeLeftAsAStub [
+
+	| compiler machine |
+	compiler := L2PModuleCompiler new.
+	compiler stubUnsupported: true.
+	machine := (compiler compile: (L2PBitcodeReader readFile: (L2PFixtures bitcodeNamed: 'outside-scope'))) new.
+	self assert: (compiler stubbedFunctions collect: [ :each | each name ]) asSet equals: #( 'scale' 'halve_twice' ) asSet.
+	self assert: compiler unsupportedEntries isNotEmpty.
+	self
+		should: [ machine call: 'scale' withArguments: #( 1 2 ) ]
+		raise: Error
+		withExceptionDo: [ :error | self assert: (error messageText includesSubstring: 'scale was not translated') ]
+]
+
+{ #category : 'tests' }
 L2PModuleCompilerTest >> testCodeOutsideTheScopeIsReportedByNameAndPlace [
 
 	self
@@ -44,6 +59,20 @@ L2PModuleCompilerTest >> testFunctionPointersInDataAreFunctionNumbers [
 		assert: ((0 to: 3) collect: [ :index |
 				 machineClass functionSelectors at: (machine memory uint32AtOffset: tableAddress + (index * 4)) ]) asArray
 		equals: #( #fn_op_add:_: #fn_op_sub:_: #fn_op_and_shift:_: #fn_op_min:_: )
+]
+
+{ #category : 'tests' }
+L2PModuleCompilerTest >> testTheMachineClassCanHaveAHostSuperclass [
+
+	| host machineClass |
+	host := L2PMachine newAnonymousSubclass.
+	machineClass := L2PModuleCompiler new
+		                machineSuperclass: host;
+		                compile: (L2PBitcodeReader readFile: (L2PFixtures bitcodeNamed: 'basics')).
+	self assert: machineClass superclass identicalTo: host.
+	self
+		assert: (machineClass new call: 'mul64' withArguments: #( 3 5 ))
+		equals: (L2PReferenceTest machineClass new call: 'mul64' withArguments: #( 3 5 ))
 ]
 
 { #category : 'tests' }

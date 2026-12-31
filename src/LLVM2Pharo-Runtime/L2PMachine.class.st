@@ -157,3 +157,10 @@ L2PMachine >> unreachable [
 
 	^ self error: 'The program reached a place it declared unreachable'
 ]
+
+{ #category : 'calling' }
+L2PMachine >> unsupportedFunction: aFunctionName because: aString [
+	"The method of a function that could not be translated sends this when it is called."
+
+	^ self error: aFunctionName , ' was not translated: ' , aString
+]

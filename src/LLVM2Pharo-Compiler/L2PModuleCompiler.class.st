@@ -20,7 +20,11 @@ Class {
 		'functionNumbers',
 		'selectors',
 		'unsupported',
-		'hostHooks'
+		'hostHooks',
+		'layoutRules',
+		'machineSuperclass',
+		'stubUnsupported',
+		'stubbedFunctions'
 	],
 	#category : 'LLVM2Pharo-Compiler',
 	#package : 'LLVM2Pharo-Compiler'
@@ -87,15 +91,14 @@ L2PModuleCompiler >> compile: aModule [
 	unsupported addAll: module unsupportedEntries.
 	self assignFunctionNumbers.
 	self layOutGlobals.
-	methods := module definedFunctions collect: [ :each |
-		           each -> (L2PFunctionCompiler new compile: each for: self) ].
-	machineClass := L2PMachine newAnonymousSubclass.
+	methods := module definedFunctions collect: [ :each | each -> (self methodFor: each) ].
+	machineClass := machineSuperclass newAnonymousSubclass.
 	machineClass
 		initialMemory: self buildMemory;
 		functionSelectors: self functionTable;
 		selectorsByName: self selectorsByName;
 		signaturesByName: self signaturesByName.
-	self signalUnsupported.
+	stubUnsupported ifFalse: [ self signalUnsupported ].
 	methods do: [ :each |
 		| selector |
 		selector := selectors at: each key.
@@ -158,25 +161,87 @@ L2PModuleCompiler >> initialize [
 	functionNumbers := IdentityDictionary new.
 	selectors := IdentityDictionary new.
 	unsupported := OrderedCollection new.
-	hostHooks := Dictionary new
+	hostHooks := Dictionary new.
+	layoutRules := #(  ).
+	machineSuperclass := L2PMachine.
+	stubUnsupported := false.
+	stubbedFunctions := OrderedCollection new
 ]
 
 { #category : 'linking' }
 L2PModuleCompiler >> layOutGlobals [
+	"Give every global an address. The layout rules are followed in order (see layoutFile:);
+	globals that no rule placed come after them, in the order of the module."
 
-	| next |
+	| next place |
 	next := self firstDataAddress.
+	place := [ :global |
+	         next := next + global alignment - 1 // global alignment * global alignment.
+	         addresses at: global put: next.
+	         next := next + global valueType byteSize ].
+	layoutRules do: [ :rule |
+		rule key == #align ifTrue: [ next := next + rule value - 1 // rule value * rule value ].
+		rule key == #sym ifTrue: [
+			(module globals detect: [ :each | each name = rule value and: [ each isDeclaration ] ] ifNone: [ nil ])
+				ifNotNil: [ :global | addresses at: global put: next ] ].
+		rule key == #sec ifTrue: [
+			module globals do: [ :each |
+				(each isDeclaration not and: [ (addresses includesKey: each) not and: [ rule value match: each section ] ])
+					ifTrue: [ place value: each ] ] ] ].
+	layoutRules do: [ :rule |
+		rule key == #alias ifTrue: [
+			(module globals detect: [ :each | each name = rule value first and: [ each isDeclaration ] ] ifNone: [ nil ])
+				ifNotNil: [ :global |
+					addresses at: global put: (addresses at: (module globalNamed: rule value second)) ] ] ].
 	module globals do: [ :each |
-		each isDeclaration
-			ifTrue: [
-				self noteUnsupported: 'the external global @' , each name in: 'the module'.
-				addresses at: each put: 0 ]
-			ifFalse: [
-				next := next + each alignment - 1 // each alignment * each alignment.
-				addresses at: each put: next.
-				next := next + each valueType byteSize ] ].
+		(addresses includesKey: each) ifFalse: [
+			each isDeclaration
+				ifTrue: [
+					self noteUnsupported: 'the external global @' , each name in: 'the module'.
+					addresses at: each put: 0 ]
+				ifFalse: [ place value: each ] ] ].
 	"Leave at least as much room for the stack and the heap as the globals take."
 	[ next > (memorySize // 2) ] whileTrue: [ memorySize := memorySize * 2 ]
+]
+
+{ #category : 'accessing' }
+L2PModuleCompiler >> layoutFile: aPath [
+	"Read the order of sections and the boundary symbols from a text file, the part of a
+	linker script this tool needs. One rule per line; # starts a comment.
+
+		sec <pattern>   place here, in the order of the module, every global not placed yet
+		                whose section matches the pattern (* stands for any characters)
+		sym <name>      give the current address to the global <name>, which the module
+		                declares without defining: the start or the end of what is around it
+		align <n>       round the current address up to a multiple of n
+		alias <name> <global>   give the global <name>, declared without being defined, the
+		                address of <global>, wherever that was placed
+
+	A global without a section of its own counts as .rodata when it is constant, .bss when
+	it starts as zeros, and .data otherwise."
+
+	layoutRules := OrderedCollection new.
+	aPath asFileReference contents lines do: [ :line |
+		| words |
+		words := (line copyUpTo: $#) substrings.
+		words ifNotEmpty: [
+			((words size = 2 and: [ #( 'sec' 'sym' 'align' ) includes: words first ]) or: [
+				 words size = 3 and: [ words first = 'alias' ] ]) ifFalse: [ ^ self error: 'Not a layout rule: ' , line ].
+			layoutRules add: words first asSymbol -> (words first = 'align'
+					 ifTrue: [ words second asInteger ]
+					 ifFalse: [
+						 words first = 'alias'
+							 ifTrue: [ words allButFirst ]
+							 ifFalse: [ words second ] ]) ] ]
+]
+
+{ #category : 'accessing' }
+L2PModuleCompiler >> machineSuperclass: aClass [
+	"The class the translated functions become methods of a subclass of: L2PMachine, or a
+	subclass of it that implements what the module leaves to its host (the functions it
+	declares without defining, and hostHooks)."
+
+	machineSuperclass := aClass
 ]
 
 { #category : 'accessing' }
@@ -185,6 +250,28 @@ L2PModuleCompiler >> memorySize: anInteger [
 	size is doubled as often as needed for the globals to fill at most half of it."
 
 	memorySize := anInteger
+]
+
+{ #category : 'compiling' }
+L2PModuleCompiler >> methodFor: aFunction [
+	"The method of a function; or, when it uses something unsupported and stubs were asked
+	for, a method that says so when it is called."
+
+	| before method |
+	before := unsupported size.
+	method := L2PFunctionCompiler new compile: aFunction for: self.
+	(unsupported size = before and: [ method notNil ]) ifTrue: [ ^ method ].
+	stubUnsupported ifFalse: [ ^ method ].
+	stubbedFunctions add: aFunction.
+	^ (OCIRBuilder buildIR: [ :builder |
+		   builder numArgs: (self argumentCountOf: aFunction).
+		   1 to: (self argumentCountOf: aFunction) do: [ :index | builder addTemp: ('a' , index printString) asSymbol ].
+		   builder
+			   pushReceiver;
+			   pushLiteral: aFunction name;
+			   pushLiteral: (', ' join: ((unsupported copyFrom: before + 1 to: unsupported size) collect: [ :each | each key ]) asSet asSortedCollection);
+			   send: #unsupportedFunction:because:;
+			   returnTop ]) compiledMethod
 ]
 
 { #category : 'linking' }
@@ -223,6 +310,8 @@ L2PModuleCompiler >> selectorsByName [
 	| byName |
 	byName := Dictionary new.
 	selectors keysAndValuesDo: [ :function :selector | byName at: function name put: selector ].
+	module aliases keysAndValuesDo: [ :aliasName :target |
+		target isFunction ifTrue: [ byName at: aliasName put: (selectors at: target) ] ].
 	^ byName
 ]
 
@@ -243,7 +332,31 @@ L2PModuleCompiler >> signaturesByName [
 		byName
 			at: function name
 			put: (function parameters collect: [ :each | width value: each type ]) asArray , { (width value: function returnType) } ].
+	module aliases keysAndValuesDo: [ :aliasName :target |
+		target isFunction ifTrue: [ byName at: aliasName put: (byName at: target name) ] ].
 	^ byName
+]
+
+{ #category : 'accessing' }
+L2PModuleCompiler >> stubUnsupported: aBoolean [
+	"When true, a function that cannot be translated gets a method that fails when called,
+	and everything else is installed; nothing is signalled. unsupportedEntries and
+	stubbedFunctions say what was left out."
+
+	stubUnsupported := aBoolean
+]
+
+{ #category : 'accessing' }
+L2PModuleCompiler >> stubbedFunctions [
+
+	^ stubbedFunctions
+]
+
+{ #category : 'accessing' }
+L2PModuleCompiler >> unsupportedEntries [
+	"Everything met that is not supported: associations what -> where."
+
+	^ unsupported
 ]
 
 { #category : 'linking' }

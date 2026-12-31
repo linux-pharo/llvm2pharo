@@ -1,0 +1,4 @@
+# Where the globals of control.c go. See L2PModuleCompiler>>layoutFile:.
+sym __start_entries
+sec entries
+sym __stop_entries

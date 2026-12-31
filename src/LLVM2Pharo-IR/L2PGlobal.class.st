@@ -8,7 +8,8 @@ Class {
 		'valueType',
 		'initializer',
 		'alignment',
-		'isConstant'
+		'isConstant',
+		'section'
 	],
 	#category : 'LLVM2Pharo-IR',
 	#package : 'LLVM2Pharo-IR'
@@ -66,6 +67,24 @@ L2PGlobal >> isGlobal [
 L2PGlobal >> printOperandOn: aStream [
 
 	aStream nextPut: $@; nextPutAll: name
+]
+
+{ #category : 'accessing' }
+L2PGlobal >> section [
+	"The section my source asked for, or the conventional one for what I am: .rodata for a
+	constant, .bss when I start as zeros, .data otherwise."
+
+	(section notNil and: [ section isNotEmpty ]) ifTrue: [ ^ section ].
+	isConstant ifTrue: [ ^ '.rodata' ].
+	^ ((initializer isKindOf: L2PConstantAggregate) and: [ initializer elements isEmpty ])
+		  ifTrue: [ '.bss' ]
+		  ifFalse: [ '.data' ]
+]
+
+{ #category : 'accessing' }
+L2PGlobal >> section: aStringOrNil [
+
+	section := aStringOrNil
 ]
 
 { #category : 'accessing' }

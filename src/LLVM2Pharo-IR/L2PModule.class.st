@@ -10,11 +10,19 @@ Class {
 		'pointerBytes',
 		'globals',
 		'functions',
-		'unsupportedEntries'
+		'unsupportedEntries',
+		'aliases'
 	],
 	#category : 'LLVM2Pharo-IR',
 	#package : 'LLVM2Pharo-IR'
 }
+
+{ #category : 'accessing' }
+L2PModule >> aliases [
+	"Other names for my functions and globals: name -> the function or global."
+
+	^ aliases
+]
 
 { #category : 'accessing' }
 L2PModule >> definedFunctions [
@@ -52,7 +60,8 @@ L2PModule >> initialize [
 	super initialize.
 	globals := OrderedCollection new.
 	functions := OrderedCollection new.
-	unsupportedEntries := OrderedCollection new
+	unsupportedEntries := OrderedCollection new.
+	aliases := Dictionary new
 ]
 
 { #category : 'printing' }
