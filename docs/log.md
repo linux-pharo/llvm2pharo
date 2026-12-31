@@ -22,3 +22,36 @@ Dated notes on what was tried, newest last. Failures stay in.
   the rule stays: read with a libLLVM as new as the writer.
 - Loading the three packages and reading the test bitcode takes under two
   seconds on this machine; the FFI walk is not a bottleneck at this size.
+- The first translation works: the four functions of `tests/c/basics.c` give
+  the reference's results for 1,000 inputs each. It worked on the first run
+  of the comparison, which says more about the size of the functions than
+  about the translator; the instruction set it covers is tiny.
+- Built with `OCIRBuilder`. Two things were not as planned:
+  - Its jump labels are single-use: `jumpAheadTarget:` resolves one pending
+    jump and `jumpBackTo:` consumes one announced target. A block entered by
+    several branches needs the target announced once per branch. That is
+    enough for arbitrary control flow, including loops with two entries.
+  - `pushLiteral:` puts every integer except a few special ones in the
+    literal frame. The plan was to push constants with the push-integer
+    bytecode and keep literals for selectors, because the JIT does not
+    compile methods with more than 60 literals. A function with many
+    distinct constants will hit that limit until the tool emits those
+    bytecodes itself.
+- One measurement, one run, on a shared machine (`scripts/measure.sh`; the
+  reference is node calling the WebAssembly export in a loop):
+
+  | Case | Pharo method | WebAssembly in node |
+  |---|---|---|
+  | `mix_loop`, 255 rounds | 6,150 ns | 342 ns |
+  | `mix_loop`, 0 rounds | 66 ns | |
+  | `struct_ptr` | 2,790 ns | 30 ns |
+  | `func_ptr` | 143 ns | 16 ns |
+  | `mul64`, small values | 588 ns | |
+  | `mul64`, large values | 2,430 ns | 17 ns |
+
+  32-bit code is about 20 times slower than the reference. 64-bit code is
+  about 100 times slower even when the values are small: the wrap-around is
+  `bitAnd: 16rFFFFFFFFFFFFFFFF`, that mask is a LargePositiveInteger, and
+  `bitAnd:` with a large integer argument leaves the fast path whatever the
+  receiver is. `struct_ptr` is slow for the same reason, not because of its
+  memory accesses.

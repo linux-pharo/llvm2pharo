@@ -16,8 +16,11 @@ BaselineOfLLVM2Pharo >> baseline: spec [
 		spec
 			package: 'LLVM2Pharo-LLVM';
 			package: 'LLVM2Pharo-IR' with: [ spec requires: #( 'LLVM2Pharo-LLVM' ) ];
-			package: 'LLVM2Pharo-Tests' with: [ spec requires: #( 'LLVM2Pharo-IR' ) ].
+			package: 'LLVM2Pharo-Runtime';
+			package: 'LLVM2Pharo-Compiler' with: [ spec requires: #( 'LLVM2Pharo-IR' 'LLVM2Pharo-Runtime' ) ];
+			package: 'LLVM2Pharo-Tests' with: [ spec requires: #( 'LLVM2Pharo-Compiler' ) ].
 		spec
-			group: 'default' with: #( 'LLVM2Pharo-IR' 'LLVM2Pharo-Tests' );
-			group: 'core' with: #( 'LLVM2Pharo-IR' ) ]
+			group: 'default' with: #( 'core' 'LLVM2Pharo-Tests' );
+			group: 'core' with: #( 'LLVM2Pharo-Compiler' );
+			group: 'runtime' with: #( 'LLVM2Pharo-Runtime' ) ]
 ]
