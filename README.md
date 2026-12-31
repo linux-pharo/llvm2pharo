@@ -96,6 +96,8 @@ scripts/get-image.sh                          # the pinned Pharo 15 image, into 
 scripts/test.sh                               # build the test inputs, run all tests
 scripts/listing.sh build/c/basics.bc          # print what the reader sees
 scripts/measure.sh                            # time the translated test functions
+scripts/breakdown.sh                          # where the time goes: one operation per loop, mix_loop by hand
+scripts/jit-code.sh /tmp/zone f9ffffff07000000 # copy the JIT's machine code to files (Linux), to disassemble
 ```
 
 The scripts load the code from `src/` into the image each time and never save
@@ -135,7 +137,7 @@ the VM cannot answer. With a newer VM the fallback is not installed.
 | `src/LLVM2Pharo-Tests` | SUnit tests |
 | `tests/c` | C sources the tests are built from, and which functions to compare |
 | `tests/reference` | The reference run: the WebAssembly build of a test program, driven by node |
-| `scripts` | One command per task: `get-image.sh`, `test.sh`, `listing.sh`, `census.sh` (count what bitcode files need), `measure.sh`, and `normalize.sh` (rewrite `src/` the way Pharo writes Tonel) |
+| `scripts` | One command per task: `get-image.sh`, `test.sh`, `listing.sh`, `census.sh` (count what bitcode files need), `measure.sh`, `breakdown.sh` (what single operations cost), `jit-code.sh` (the machine code the JIT wrote), and `normalize.sh` (rewrite `src/` the way Pharo writes Tonel) |
 
 ## Documentation
 
