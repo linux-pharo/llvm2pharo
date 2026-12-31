@@ -4,3 +4,4 @@ build/
 *.sources
 pharo-local/
 PharoDebug.log
+crash.dmp

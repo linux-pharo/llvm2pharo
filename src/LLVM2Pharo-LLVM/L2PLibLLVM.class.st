@@ -278,6 +278,13 @@ L2PLibLLVM >> incomingValue: aPhi at: anIndex [
 	^ self ffiCall: #( ulong LLVMGetIncomingValue ( ulong aPhi, uint anIndex ) )
 ]
 
+{ #category : 'instructions' }
+L2PLibLLVM >> indices: anInstruction [
+	"For extractvalue and insertvalue: the address of an array of unsigned, numIndices: long."
+
+	^ self ffiCall: #( ulong LLVMGetIndices ( ulong anInstruction ) )
+]
+
 { #category : 'values' }
 L2PLibLLVM >> initializer: aGlobal [
 
@@ -306,6 +313,15 @@ L2PLibLLVM >> isDeclaration: aGlobal [
 L2PLibLLVM >> isGlobalConstant: aGlobal [
 
 	^ self ffiCall: #( int LLVMIsGlobalConstant ( ulong aGlobal ) )
+]
+
+{ #category : 'modules' }
+L2PLibLLVM >> majorVersion [
+
+	| major |
+	major := ByteArray new: 4.
+	self versionMajor: major minor: (ByteArray new: 4) patch: (ByteArray new: 4).
+	^ major uint32AtOffset: 0
 ]
 
 { #category : 'modules' }
@@ -342,6 +358,12 @@ L2PLibLLVM >> nextInstruction: anInstruction [
 L2PLibLLVM >> numArgOperands: aCall [
 
 	^ self ffiCall: #( uint LLVMGetNumArgOperands ( ulong aCall ) )
+]
+
+{ #category : 'instructions' }
+L2PLibLLVM >> numIndices: anInstruction [
+
+	^ self ffiCall: #( uint LLVMGetNumIndices ( ulong anInstruction ) )
 ]
 
 { #category : 'values' }
@@ -387,13 +409,6 @@ L2PLibLLVM >> pointerSize: aTargetData [
 	^ self ffiCall: #( uint LLVMPointerSize ( ulong aTargetData ) )
 ]
 
-{ #category : 'values' }
-L2PLibLLVM >> printValueToString: aValue [
-	"The answer is a C string owned by the caller; see disposeMessage:."
-
-	^ self ffiCall: #( ulong LLVMPrintValueToString ( ulong aValue ) )
-]
-
 { #category : 'types' }
 L2PLibLLVM >> returnType: aFunctionType [
 
@@ -410,6 +425,14 @@ L2PLibLLVM >> structElementType: anIndex of: aStructType [
 L2PLibLLVM >> successor: anIndex of: aTerminator [
 
 	^ self ffiCall: #( ulong LLVMGetSuccessor ( ulong aTerminator, uint anIndex ) )
+]
+
+{ #category : 'instructions' }
+L2PLibLLVM >> switchCaseValue: anIndex of: aSwitch [
+	"Only in libLLVM 22 and newer, where the case values are no longer operands. anIndex is
+	the successor index: 1 for the first case."
+
+	^ self ffiCall: #( ulong LLVMGetSwitchCaseValue ( ulong aSwitch, uint anIndex ) )
 ]
 
 { #category : 'modules' }

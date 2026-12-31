@@ -64,6 +64,7 @@ L2PModuleCompiler >> compile: aModule [
 
 	| methods machineClass |
 	module := aModule.
+	unsupported addAll: module unsupportedEntries.
 	self assignFunctionNumbers.
 	self layOutGlobals.
 	methods := module definedFunctions collect: [ :each |
@@ -116,7 +117,9 @@ L2PModuleCompiler >> layOutGlobals [
 	next := self firstDataAddress.
 	module globals do: [ :each |
 		each isDeclaration
-			ifTrue: [ self noteUnsupported: 'the external global @' , each name in: 'the module' ]
+			ifTrue: [
+				self noteUnsupported: 'the external global @' , each name in: 'the module'.
+				addresses at: each put: 0 ]
 			ifFalse: [
 				next := next + each alignment - 1 // each alignment * each alignment.
 				addresses at: each put: next.

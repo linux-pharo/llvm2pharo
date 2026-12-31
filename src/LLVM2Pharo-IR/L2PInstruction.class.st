@@ -11,6 +11,7 @@ What my operands hold depends on my opcode:
 - load: the address. store: the value, then the address. `accessType` is the type read or written.
 - alloca: the element count; `accessType` is the element type.
 - getelementptr: the base address, then the indices. The reader has already turned the indices into bytes: `constantOffset` plus, for each pair in `scaledIndices`, value * scale.
+- extractvalue: the aggregate; `indices` holds the member numbers, starting at 0.
 - everything else: the operands in LLVM's order.
 "
 Class {
@@ -25,7 +26,8 @@ Class {
 		'callee',
 		'accessType',
 		'constantOffset',
-		'scaledIndices'
+		'scaledIndices',
+		'indices'
 	],
 	#category : 'LLVM2Pharo-IR',
 	#package : 'LLVM2Pharo-IR'
@@ -95,6 +97,18 @@ L2PInstruction >> constantOffset: anInteger [
 L2PInstruction >> hasResult [
 
 	^ type isVoid not
+]
+
+{ #category : 'accessing' }
+L2PInstruction >> indices [
+
+	^ indices
+]
+
+{ #category : 'accessing' }
+L2PInstruction >> indices: anArray [
+
+	indices := anArray
 ]
 
 { #category : 'testing' }
@@ -189,4 +203,16 @@ L2PInstruction >> successors [
 	^ opcode == #phi
 		  ifTrue: [ #(  ) ]
 		  ifFalse: [ self blocks ]
+]
+
+{ #category : 'accessing' }
+L2PInstruction >> valuesRead [
+	"Every value I need when I run: my operands, the address I call through, and the indices
+	of a getelementptr."
+
+	| read |
+	read := OrderedCollection withAll: self operands.
+	callee ifNotNil: [ read add: callee ].
+	self scaledIndices do: [ :each | read add: each key ].
+	^ read
 ]

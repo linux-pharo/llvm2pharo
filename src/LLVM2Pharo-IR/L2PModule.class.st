@@ -9,7 +9,8 @@ Class {
 		'targetTriple',
 		'pointerBytes',
 		'globals',
-		'functions'
+		'functions',
+		'unsupportedEntries'
 	],
 	#category : 'LLVM2Pharo-IR',
 	#package : 'LLVM2Pharo-IR'
@@ -50,7 +51,8 @@ L2PModule >> initialize [
 
 	super initialize.
 	globals := OrderedCollection new.
-	functions := OrderedCollection new
+	functions := OrderedCollection new.
+	unsupportedEntries := OrderedCollection new
 ]
 
 { #category : 'printing' }
@@ -70,6 +72,12 @@ L2PModule >> name [
 L2PModule >> name: aString [
 
 	name := aString
+]
+
+{ #category : 'accessing' }
+L2PModule >> noteUnsupported: what in: where [
+
+	unsupportedEntries add: what -> where
 ]
 
 { #category : 'statistics' }
@@ -118,4 +126,11 @@ L2PModule >> targetTriple [
 L2PModule >> targetTriple: aString [
 
 	targetTriple := aString
+]
+
+{ #category : 'accessing' }
+L2PModule >> unsupportedEntries [
+	"What the reader met and could not represent: associations what -> where."
+
+	^ unsupportedEntries
 ]

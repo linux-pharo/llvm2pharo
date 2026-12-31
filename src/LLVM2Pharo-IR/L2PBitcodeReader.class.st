@@ -92,7 +92,7 @@ L2PBitcodeReader >> constantAt: aRef [
 	typeRef := llvm typeOf: aRef.
 	type := self typeAt: typeRef.
 	kind = 18 ifTrue: [
-		type bits > 64 ifTrue: [ ^ self unsupported: 'an integer constant wider than 64 bits' ].
+		type bits > 64 ifTrue: [ ^ self unsupported: 'an integer constant wider than 64 bits' type: type ].
 		^ L2PConstantInt new type: type; value: (llvm constIntZExtValue: aRef); yourself ].
 	kind = 20 ifTrue: [ ^ L2PConstantInt new type: type; value: 0; yourself ].
 	(kind = 14 or: [ kind = 25 ]) ifTrue: [ ^ L2PUndef new type: type; yourself ].
@@ -100,7 +100,7 @@ L2PBitcodeReader >> constantAt: aRef [
 	(#( 11 12 16 ) includes: kind) ifTrue: [ ^ self aggregateAt: aRef type: type typeRef: typeRef ].
 	kind = 10 ifTrue: [ ^ self constantExpressionAt: aRef ].
 	kind = 22 ifTrue: [ ^ L2PUndef new type: type; name: 'metadata'; yourself ].
-	^ self unsupported: 'the constant ' , (self printedValue: aRef)
+	^ self unsupported: 'a constant that is ' , (self valueKindName: kind) type: type
 ]
 
 { #category : 'constants' }
@@ -111,10 +111,11 @@ L2PBitcodeReader >> constantExpressionAt: aRef [
 	(#( #ptrtoint #inttoptr #bitcast ) includes: opcode) ifTrue: [
 		^ self valueAt: (llvm operand: 0 of: aRef) ].
 	opcode == #getelementptr ifFalse: [
-		^ self unsupported: 'the constant expression ' , (self printedValue: aRef) ].
+		^ self unsupported: 'the constant expression ' , opcode type: (self typeAt: (llvm typeOf: aRef)) ].
 	base := self valueAt: (llvm operand: 0 of: aRef).
 	self gepOffsetsOf: aRef do: [ :constant :scaled |
-		scaled ifNotEmpty: [ ^ self unsupported: 'the constant expression ' , (self printedValue: aRef) ].
+		scaled ifNotEmpty: [
+			^ self unsupported: 'a constant getelementptr with a variable index' type: base type ].
 		^ (base isKindOf: L2PConstantOffset)
 			  ifTrue: [ L2PConstantOffset new type: base type; base: base base; offset: base offset + constant; yourself ]
 			  ifFalse: [ L2PConstantOffset new type: base type; base: base; offset: constant; yourself ] ]
@@ -193,7 +194,7 @@ L2PBitcodeReader >> fill: anInstruction from: aRef [
 	opcode == #switch ifTrue: [
 		anInstruction blocks: (self successorsOf: aRef).
 		anInstruction operands: { (self valueAt: (llvm operand: 0 of: aRef)) }
-			, ((1 to: anInstruction blocks size - 1) collect: [ :case | self valueAt: (llvm operand: case * 2 of: aRef) ]).
+			, ((1 to: anInstruction blocks size - 1) collect: [ :case | self valueAt: (self switchCaseValue: case of: aRef) ]).
 		^ self ].
 	opcode == #phi ifTrue: [
 		| count |
@@ -215,7 +216,11 @@ L2PBitcodeReader >> fill: anInstruction from: aRef [
 	opcode == #icmp ifTrue: [ anInstruction predicate: (PredicateNames at: (llvm icmpPredicate: aRef)) ].
 	opcode == #load ifTrue: [ anInstruction accessType: anInstruction type ].
 	opcode == #store ifTrue: [ anInstruction accessType: anInstruction operands first type ].
-	opcode == #alloca ifTrue: [ anInstruction accessType: (self typeAt: (llvm allocatedType: aRef)) ]
+	opcode == #alloca ifTrue: [ anInstruction accessType: (self typeAt: (llvm allocatedType: aRef)) ].
+	(#( #extractvalue #insertvalue ) includes: opcode) ifTrue: [
+		| address |
+		address := ExternalAddress fromAddress: (llvm indices: aRef).
+		anInstruction indices: ((0 to: (llvm numIndices: aRef) - 1) collect: [ :index | address uint32AtOffset: index * 4 ]) asArray ]
 ]
 
 { #category : 'building' }
@@ -341,12 +346,6 @@ L2PBitcodeReader >> installDiagnosticHandler [
 	llvm contextSetDiagnosticHandler: diagnosticCallback in: context
 ]
 
-{ #category : 'diagnostics' }
-L2PBitcodeReader >> printedValue: aRef [
-
-	^ self takeMessage: (llvm printValueToString: aRef)
-]
-
 { #category : 'reading' }
 L2PBitcodeReader >> readFile: aPath [
 
@@ -377,6 +376,17 @@ L2PBitcodeReader >> successorsOf: aRef [
 
 	^ ((0 to: (llvm numSuccessors: aRef) - 1) collect: [ :index |
 		   values at: (llvm basicBlockAsValue: (llvm successor: index of: aRef)) ]) asArray
+]
+
+{ #category : 'building' }
+L2PBitcodeReader >> switchCaseValue: aCaseNumber of: aRef [
+	"Up to LLVM 21 a switch holds its case values as operands, after the condition and the
+	default target, each followed by its target. LLVM 22 took them out of the operands and
+	added a function to ask for them."
+
+	^ llvm majorVersion >= 22
+		  ifTrue: [ llvm switchCaseValue: aCaseNumber of: aRef ]
+		  ifFalse: [ llvm operand: aCaseNumber * 2 of: aRef ]
 ]
 
 { #category : 'diagnostics' }
@@ -413,15 +423,29 @@ L2PBitcodeReader >> typeAt: aRef [
 ]
 
 { #category : 'diagnostics' }
-L2PBitcodeReader >> unsupported: aString [
+L2PBitcodeReader >> unsupported: aString type: aType [
+	"Note what was met and go on with a placeholder, so that one run can report every case.
+	The module compiler refuses a module that has such notes."
 
-	^ L2PUnsupported
-		  signal: aString
-		  in: (currentFunction ifNil: [ 'a global' ] ifNotNil: [ 'function ' , currentFunction name ])
+	module noteUnsupported: aString in: (currentFunction ifNil: [ 'a global' ] ifNotNil: [ currentFunction name ]).
+	^ L2PUndef new
+		  type: aType;
+		  yourself
 ]
 
 { #category : 'building' }
 L2PBitcodeReader >> valueAt: aRef [
 
+	aRef = 0 ifTrue: [
+		^ self unsupported: 'an operand that libLLVM answers as null' type: (L2PType kind: #other bits: nil) ].
 	^ values at: aRef ifAbsent: [ values at: aRef put: (self constantAt: aRef) ]
+]
+
+{ #category : 'diagnostics' }
+L2PBitcodeReader >> valueKindName: aNumber [
+	"The names of LLVMValueKind in llvm-c/Core.h."
+
+	^ #( 'an argument' 'a basic block' 'a memory use' 'a memory def' 'a memory phi' 'a function' 'a global alias' 'a global ifunc' 'a global variable' 'a block address' 'a constant expression' 'a constant array' 'a constant struct' 'a constant vector' 'undef' 'a zero aggregate' 'a constant data array' 'a constant data vector' 'a constant integer' 'a floating point constant' 'a null pointer' 'a token' 'metadata' 'inline assembly' 'an instruction' 'poison' 'a target type constant' 'a signed pointer' )
+		  at: aNumber + 1
+		  ifAbsent: [ 'of kind ' , aNumber printString ]
 ]
