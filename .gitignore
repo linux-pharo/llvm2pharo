@@ -1,0 +1,6 @@
+build/
+*.image
+*.changes
+*.sources
+pharo-local/
+PharoDebug.log
