@@ -37,8 +37,17 @@ as it happens, including what does not work yet and what was tried and dropped.
 - Values share method temporaries: a value has one only while it is alive.
   When more than about 40 are alive at once, the rest go to an array the
   method holds, up to 256 more.
+- Real kernel code: nineteen files of the Linux kernel's `lib/` (strings,
+  sorting, number parsing, `vsnprintf` and `sscanf`, CRCs, 64-bit division,
+  bitmaps; 262 functions) compiled to bitcode, translated, and compared with
+  the reference through 17 driver functions, 1,000 inputs each: all equal.
+  That check lives in the
+  [linux-pharo](https://github.com/linux-pharo/linux-pharo) repository
+  (`checks/kernel-lib`), because the kernel is GPL and this tool is MIT.
 - Counting what a set of bitcode files needs and what of it is missing
-  (`scripts/census.sh`). This is how the next thing to implement is chosen.
+  (`scripts/census.sh`), and comparing any translated program with a
+  reference run (`scripts/compare.sh`). The count is how the next thing to
+  implement is chosen.
 - Refusing the rest by name: one error lists every unsupported thing in the
   module, how often it occurs and in which functions.
 - Printing a listing of what was read (`scripts/listing.sh`), numbered like
@@ -141,7 +150,7 @@ the VM cannot answer. With a newer VM the fallback is not installed.
 | `src/LLVM2Pharo-Tests` | SUnit tests |
 | `tests/c` | C sources the tests are built from, and which functions to compare |
 | `tests/reference` | The reference run: the WebAssembly build of a test program, driven by node |
-| `scripts` | One command per task: `get-image.sh`, `test.sh`, `listing.sh`, `census.sh` (count what bitcode files need), `measure.sh`, `breakdown.sh` (what single operations cost), `jit-code.sh` (the machine code the JIT wrote), and `normalize.sh` (rewrite `src/` the way Pharo writes Tonel) |
+| `scripts` | One command per task: `get-image.sh`, `test.sh`, `listing.sh`, `census.sh` (count what bitcode files need), `compare.sh` (translate a program and compare it with a reference run), `measure.sh`, `breakdown.sh` (what single operations cost), `jit-code.sh` (the machine code the JIT wrote), and `normalize.sh` (rewrite `src/` the way Pharo writes Tonel) |
 
 ## Documentation
 
