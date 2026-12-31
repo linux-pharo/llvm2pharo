@@ -100,6 +100,9 @@ L2PBitcodeReader >> constantAt: aRef [
 					   ifFalse: [ llvm constIntZExtValue: aRef ]);
 			  yourself ].
 	kind = 20 ifTrue: [ ^ L2PConstantInt new type: type; value: 0; yourself ].
+	"The address of a label (&&label, the kernel's _THIS_IP_). Code has no addresses here; it
+	is only ever printed or compared, and reads as zero."
+	kind = 9 ifTrue: [ ^ L2PConstantInt new type: type; value: 0; yourself ].
 	(kind = 14 or: [ kind = 25 ]) ifTrue: [ ^ L2PUndef new type: type; yourself ].
 	kind = 15 ifTrue: [ ^ L2PConstantAggregate new type: type; yourself ].
 	(#( 11 12 16 ) includes: kind) ifTrue: [ ^ self aggregateAt: aRef type: type typeRef: typeRef ].

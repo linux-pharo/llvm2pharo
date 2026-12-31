@@ -536,7 +536,7 @@ L2PFunctionCompiler >> emitIntrinsic: anInstruction [
 		 anySatisfy: [ :prefix | name beginsWith: prefix ]) ifTrue: [ ^ self ].
 	"Intrinsics of the architecture the bitcode was compiled for: left to the host."
 	(name beginsWith: 'llvm.wasm.') ifTrue: [ ^ self emitHostCall: name for: anInstruction ].
-	#( 'llvm.va_start' #emitVariableArgumentsStart: 'llvm.va_copy' #emitVariableArgumentsCopy: 'llvm.ptrmask.' #emitPointerMask: 'llvm.ucmp.' #emitUnsignedThreeWayComparison: 'llvm.scmp.' #emitSignedThreeWayComparison: 'llvm.bitreverse.' #emitBitReverse: 'llvm.ctpop.' #emitPopulationCount: 'llvm.ctlz.' #emitCountLeadingZeros: 'llvm.cttz.' #emitCountTrailingZeros: 'llvm.uadd.sat.' #emitSaturatingAddition: 'llvm.sadd.with.overflow.' #emitSignedAdditionWithOverflow: 'llvm.smul.with.overflow.' #emitSignedMultiplicationWithOverflow: 'llvm.memmove.' #emitMemoryMove: 'llvm.smin.' #emitSignedMinimum: 'llvm.smax.' #emitSignedMaximum: 'llvm.umin.' #emitUnsignedMinimum: 'llvm.umax.' #emitUnsignedMaximum: 'llvm.abs.' #emitAbsolute: 'llvm.usub.sat.' #emitSaturatingSubtraction: 'llvm.ssub.with.overflow.' #emitSignedSubtractionWithOverflow: 'llvm.uadd.with.overflow.' #emitUnsignedAdditionWithOverflow: 'llvm.umul.with.overflow.' #emitUnsignedMultiplicationWithOverflow: 'llvm.memcpy.' #emitMemoryCopy: 'llvm.memset.' #emitMemoryFill: 'llvm.bswap.' #emitByteSwap: 'llvm.fshl.' #emitFunnelShiftLeft: )
+	#( 'llvm.va_start' #emitVariableArgumentsStart: 'llvm.va_copy' #emitVariableArgumentsCopy: 'llvm.returnaddress' #emitReturnAddress: 'llvm.ptrmask.' #emitPointerMask: 'llvm.ucmp.' #emitUnsignedThreeWayComparison: 'llvm.scmp.' #emitSignedThreeWayComparison: 'llvm.bitreverse.' #emitBitReverse: 'llvm.ctpop.' #emitPopulationCount: 'llvm.ctlz.' #emitCountLeadingZeros: 'llvm.cttz.' #emitCountTrailingZeros: 'llvm.uadd.sat.' #emitSaturatingAddition: 'llvm.sadd.with.overflow.' #emitSignedAdditionWithOverflow: 'llvm.smul.with.overflow.' #emitSignedMultiplicationWithOverflow: 'llvm.memmove.' #emitMemoryMove: 'llvm.smin.' #emitSignedMinimum: 'llvm.smax.' #emitSignedMaximum: 'llvm.umin.' #emitUnsignedMinimum: 'llvm.umax.' #emitUnsignedMaximum: 'llvm.abs.' #emitAbsolute: 'llvm.usub.sat.' #emitSaturatingSubtraction: 'llvm.ssub.with.overflow.' #emitSignedSubtractionWithOverflow: 'llvm.uadd.with.overflow.' #emitUnsignedAdditionWithOverflow: 'llvm.umul.with.overflow.' #emitUnsignedMultiplicationWithOverflow: 'llvm.memcpy.' #emitMemoryCopy: 'llvm.memset.' #emitMemoryFill: 'llvm.bswap.' #emitByteSwap: 'llvm.fshl.' #emitFunnelShiftLeft: )
 		pairsDo: [ :prefix :selector |
 			(name beginsWith: prefix) ifTrue: [
 				^ (anInstruction operands allSatisfy: [ :each |
@@ -722,6 +722,15 @@ L2PFunctionCompiler >> emitPhi: anInstruction [
 	"Nothing here: phis are assigned on the edges that enter the block (see jumpFrom:to:)."
 
 
+]
+
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> emitReturnAddress: anInstruction [
+	"__builtin_return_address, the kernel's _RET_IP_: where the caller will continue. Code has
+	no addresses here. The kernel only records or prints the value, and gets zero."
+
+	builder pushLiteral: 0.
+	self storeResultOf: anInstruction
 ]
 
 { #category : 'emitting - intrinsics' }
