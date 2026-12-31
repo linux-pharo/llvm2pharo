@@ -7,7 +7,7 @@ I am the machine that translated functions run on. Every function of a translate
 
 Translated code reads these three instance variables by position, so their order must not change.
 
-My subclasses are created by L2PModuleCompiler, which also fills the class-side variables: the initial memory image (globals laid out and initialized), the function table, and the selector of each function by its C name.
+My subclasses are created by L2PModuleCompiler, which also fills the class-side variables: the size of the linear memory, the bytes it starts with (only the range the globals are in, laid out and initialized; the rest is zeros and is not kept), the function table, and the selector of each function by its C name.
 "
 Class {
 	#name : 'L2PMachine',
@@ -22,7 +22,9 @@ Class {
 		'functionSelectors',
 		'selectorsByName',
 		'signaturesByName',
-		'requiredSelectors'
+		'requiredSelectors',
+		'initialMemoryAddress',
+		'memorySize'
 	],
 	#category : 'LLVM2Pharo-Runtime',
 	#package : 'LLVM2Pharo-Runtime'
@@ -42,6 +44,8 @@ L2PMachine class >> functionSelectors: anArray [
 
 { #category : 'accessing' }
 L2PMachine class >> initialMemory [
+	"The bytes the linear memory starts with from initialMemoryAddress on. Every other byte
+	of it starts as zero."
 
 	^ initialMemory
 ]
@@ -50,6 +54,45 @@ L2PMachine class >> initialMemory [
 L2PMachine class >> initialMemory: aByteArray [
 
 	initialMemory := aByteArray
+]
+
+{ #category : 'accessing' }
+L2PMachine class >> initialMemoryAddress [
+
+	^ initialMemoryAddress ifNil: [ 0 ]
+]
+
+{ #category : 'accessing' }
+L2PMachine class >> initialMemoryAddress: anAddress [
+
+	initialMemoryAddress := anAddress
+]
+
+{ #category : 'accessing' }
+L2PMachine class >> memorySize [
+	"The size of the linear memory in bytes."
+
+	^ memorySize ifNil: [ self initialMemoryAddress + initialMemory size ]
+]
+
+{ #category : 'accessing' }
+L2PMachine class >> memorySize: anInteger [
+
+	memorySize := anInteger
+]
+
+{ #category : 'instance creation' }
+L2PMachine class >> newMemory [
+	"A linear memory as the program expects to find it when it starts."
+
+	| memory |
+	memory := ByteArray new: self memorySize.
+	memory
+		replaceFrom: self initialMemoryAddress + 1
+		to: self initialMemoryAddress + initialMemory size
+		with: initialMemory
+		startingAt: 1.
+	^ memory
 ]
 
 { #category : 'accessing' }
@@ -65,6 +108,18 @@ L2PMachine class >> requiredSelectors [
 L2PMachine class >> requiredSelectors: aDictionary [
 
 	requiredSelectors := aDictionary
+]
+
+{ #category : 'instance creation' }
+L2PMachine class >> restore: aByteArray [
+	"Make a linear memory that has been used what a new one is."
+
+	aByteArray atAllPut: 0.
+	aByteArray
+		replaceFrom: self initialMemoryAddress + 1
+		to: self initialMemoryAddress + initialMemory size
+		with: initialMemory
+		startingAt: 1
 ]
 
 { #category : 'accessing' }
@@ -149,7 +204,7 @@ L2PMachine >> call: aFunctionName withArguments: anArray [
 L2PMachine >> initialize [
 
 	super initialize.
-	memory := self class initialMemory copy.
+	memory := self class newMemory.
 	stackPointer := memory size.
 	functionTable := self class functionSelectors
 ]

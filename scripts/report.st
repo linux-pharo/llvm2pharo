@@ -26,7 +26,7 @@ out
 	nextPutAll: 'methods with the large frame: '; nextPutAll: (count value: [ :each | each frameSize > 16 ]); lf;
 	nextPutAll: 'largest method, bytes of bytecode: '; nextPutAll: (methods inject: 0 into: [ :most :each | most max: each endPC - each initialPC + 1 ]) printString; lf;
 	nextPutAll: 'methods, bytes in memory: '; nextPutAll: bytes printString; lf;
-	nextPutAll: 'linear memory, bytes: '; nextPutAll: machineClass initialMemory size printString; lf;
+	nextPutAll: 'linear memory, bytes: '; nextPutAll: machineClass memorySize printString; lf;
 	nextPutAll: 'reading, seconds: '; nextPutAll: (readTime asMilliSeconds / 1000) rounded printString; lf;
 	nextPutAll: 'translating, seconds: '; nextPutAll: (translateTime asMilliSeconds / 1000) rounded printString; lf; lf;
 	nextPutAll: 'Not supported, most frequent first (count, what):'; lf.

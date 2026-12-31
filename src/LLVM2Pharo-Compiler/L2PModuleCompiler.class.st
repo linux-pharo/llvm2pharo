@@ -5,6 +5,8 @@ I do the part of a linker's work that a single module needs:
 - every function gets a number (1, 2, 3, ...), which is its address as a function pointer, and a selector;
 - every global gets an address in the linear memory, and its initializer is written there, with the addresses of other globals and functions filled in.
 
+Where the numbers and the addresses start can be chosen (firstFunctionNumber:, firstDataAddress:), for a program that is not alone in its memory. dataEnd and dataAlignment say what room the globals took; layOut: finds that out without translating anything.
+
 When the module uses something that is not supported, I do not stop at the first case. I translate everything, collect each case with the function it was met in, and then signal one L2PUnsupported that lists them all with their counts.
 
 	machineClass := L2PModuleCompiler new compile: (L2PBitcodeReader readFile: 'build/c/basics.bc').
@@ -25,7 +27,11 @@ Class {
 		'machineSuperclass',
 		'stubUnsupported',
 		'stubbedFunctions',
-		'selectorBases'
+		'selectorBases',
+		'firstDataAddress',
+		'firstFunctionNumber',
+		'dataLimit',
+		'dataAlignment'
 	],
 	#category : 'LLVM2Pharo-Compiler',
 	#package : 'LLVM2Pharo-Compiler'
@@ -70,17 +76,20 @@ L2PModuleCompiler >> assignFunctionNumbers [
 	"Intrinsics are expanded in place and never called, so they get no number."
 
 	(module functions reject: [ :each | each isIntrinsic ]) doWithIndex: [ :each :index |
-		functionNumbers at: each put: index.
+		functionNumbers at: each put: firstFunctionNumber + index - 1.
 		selectors at: each put: (self newSelectorFor: each) ]
 ]
 
 { #category : 'linking' }
 L2PModuleCompiler >> buildMemory [
+	"The bytes of the linear memory from firstDataAddress up to dataEnd, with the globals
+	written. The rest of the memory starts as zeros and is not kept anywhere."
 
-	| memory |
-	memory := ByteArray new: memorySize.
+	| base memory |
+	base := self firstDataAddress.
+	memory := ByteArray new: dataLimit - base.
 	module globals do: [ :each |
-		each isDeclaration ifFalse: [ self write: each initializer at: (addresses at: each) into: memory ] ].
+		each isDeclaration ifFalse: [ self write: each initializer at: (addresses at: each) - base into: memory ] ].
 	^ memory
 ]
 
@@ -96,6 +105,8 @@ L2PModuleCompiler >> compile: aModule [
 	machineClass := machineSuperclass newAnonymousSubclass.
 	machineClass
 		initialMemory: self buildMemory;
+		initialMemoryAddress: self firstDataAddress;
+		memorySize: memorySize;
 		functionSelectors: self functionTable;
 		selectorsByName: self selectorsByName;
 		signaturesByName: self signaturesByName.
@@ -109,13 +120,44 @@ L2PModuleCompiler >> compile: aModule [
 	^ machineClass
 ]
 
-{ #category : 'linking' }
-L2PModuleCompiler >> firstDataAddress [
-	"The first 64 KiB stay unused, so that a null pointer and small offsets from it are never
-	valid data. Kernel code relies on that: it treats an address below the page size as a
-	pointer that cannot be followed."
+{ #category : 'accessing' }
+L2PModuleCompiler >> dataAlignment [
+	"The largest alignment that a global or a layout rule asked for. firstDataAddress has to
+	be a multiple of it. Known once the globals are laid out (compile: or layOut:)."
 
-	^ 65536
+	^ dataAlignment
+]
+
+{ #category : 'accessing' }
+L2PModuleCompiler >> dataEnd [
+	"The address after the last global. Known once the globals are laid out (compile: or
+	layOut:)."
+
+	^ dataLimit
+]
+
+{ #category : 'accessing' }
+L2PModuleCompiler >> firstDataAddress [
+
+	^ firstDataAddress
+]
+
+{ #category : 'accessing' }
+L2PModuleCompiler >> firstDataAddress: anAddress [
+	"Where the globals start. Unless told otherwise the first 64 KiB stay unused, so that a
+	null pointer and small offsets from it are never valid data. Kernel code relies on that:
+	it treats an address below the page size as a pointer that cannot be followed."
+
+	firstDataAddress := anAddress
+]
+
+{ #category : 'accessing' }
+L2PModuleCompiler >> firstFunctionNumber: anInteger [
+	"The number of the first function, 1 unless told otherwise. A program that hands function
+	pointers to someone for whom small numbers mean something else starts higher: for a
+	signal handler, 0 and 1 are `default` and `ignore`."
+
+	firstFunctionNumber := anInteger
 ]
 
 { #category : 'reporting' }
@@ -129,7 +171,7 @@ L2PModuleCompiler >> forgetUnsupportedOf: aFunction [
 L2PModuleCompiler >> functionTable [
 
 	| table |
-	table := Array new: functionNumbers size.
+	table := Array new: firstFunctionNumber - 1 + functionNumbers size.
 	functionNumbers keysAndValuesDo: [ :function :number | table at: number put: (selectors at: function) ].
 	^ table
 ]
@@ -166,6 +208,8 @@ L2PModuleCompiler >> initialize [
 
 	super initialize.
 	memorySize := 1024 * 1024.
+	firstDataAddress := 65536.
+	firstFunctionNumber := 1.
 	addresses := IdentityDictionary new.
 	functionNumbers := IdentityDictionary new.
 	selectors := IdentityDictionary new.
@@ -178,6 +222,16 @@ L2PModuleCompiler >> initialize [
 	selectorBases := Set new
 ]
 
+{ #category : 'compiling' }
+L2PModuleCompiler >> layOut: aModule [
+	"Place the globals of aModule and translate nothing, to learn what room they need before
+	deciding where they go: ask dataEnd and dataAlignment afterwards. Compiling takes another
+	compiler."
+
+	module := aModule.
+	self layOutGlobals
+]
+
 { #category : 'linking' }
 L2PModuleCompiler >> layOutGlobals [
 	"Give every global an address. The layout rules are followed in order (see layoutFile:);
@@ -185,12 +239,18 @@ L2PModuleCompiler >> layOutGlobals [
 
 	| next place |
 	next := self firstDataAddress.
+	dataLimit := next.
+	dataAlignment := 1.
 	place := [ :global |
 	         next := next + global alignment - 1 // global alignment * global alignment.
 	         addresses at: global put: next.
-	         next := next + global valueType byteSize ].
+	         next := next + global valueType byteSize.
+	         dataAlignment := dataAlignment max: global alignment.
+	         dataLimit := dataLimit max: next ].
 	layoutRules do: [ :rule |
-		rule key == #align ifTrue: [ next := next + rule value - 1 // rule value * rule value ].
+		rule key == #align ifTrue: [
+			next := next + rule value - 1 // rule value * rule value.
+			dataAlignment := dataAlignment max: rule value ].
 		rule key == #sym ifTrue: [
 			(module globals detect: [ :each | each name = rule value and: [ each isDeclaration ] ] ifNone: [ nil ])
 				ifNotNil: [ :global | addresses at: global put: next ] ].
@@ -257,7 +317,7 @@ L2PModuleCompiler >> machineSuperclass: aClass [
 { #category : 'accessing' }
 L2PModuleCompiler >> memorySize: anInteger [
 	"Size of the linear memory in bytes. Globals start low, the stack starts at the end. The
-	size is doubled as often as needed for the globals to fill at most half of it."
+	size is doubled as often as needed for the globals to end in its lower half."
 
 	memorySize := anInteger
 ]

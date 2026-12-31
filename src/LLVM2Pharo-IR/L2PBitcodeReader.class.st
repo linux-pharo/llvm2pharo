@@ -45,6 +45,14 @@ L2PBitcodeReader class >> initialize [
 ]
 
 { #category : 'reading' }
+L2PBitcodeReader class >> readBytes: aByteArray [
+	"Read bitcode that is already in the image, such as a file the translated kernel holds
+	in its memory."
+
+	^ self new readBytes: aByteArray named: 'bytes in memory'
+]
+
+{ #category : 'reading' }
 L2PBitcodeReader class >> readFile: aPath [
 
 	^ self new readFile: aPath
@@ -394,28 +402,45 @@ L2PBitcodeReader >> installDiagnosticHandler [
 ]
 
 { #category : 'reading' }
+L2PBitcodeReader >> readBuffer: aBuffer named: aName [
+	"The module in an LLVM memory buffer, which is disposed of here. aName is what the
+	module and the messages call where it came from."
+
+	| moduleHolder failed |
+	moduleHolder := ByteArray new: 8.
+	context := llvm contextCreate.
+	[
+	self installDiagnosticHandler.
+	failed := (llvm parseBitcodeInContext: context buffer: aBuffer module: moduleHolder) ~= 0.
+	llvm disposeMemoryBuffer: aBuffer.
+	failed ifTrue: [ ^ L2PReadError signal: (self failureMessageFor: aName) ].
+	moduleRef := moduleHolder uint64AtOffset: 0.
+	[ self buildModule ] ensure: [ llvm disposeModule: moduleRef ] ]
+		ensure: [ llvm contextDispose: context ].
+	module name: aName.
+	^ module
+]
+
+{ #category : 'reading' }
+L2PBitcodeReader >> readBytes: aByteArray named: aName [
+	"libLLVM copies the bytes, so the buffer does not depend on where the image keeps them."
+
+	^ self
+		  readBuffer: (llvm createMemoryBufferWithCopyOf: aByteArray size: aByteArray size name: aName)
+		  named: aName
+]
+
+{ #category : 'reading' }
 L2PBitcodeReader >> readFile: aPath [
 
-	| bufferHolder messageHolder moduleHolder buffer failed |
+	| bufferHolder messageHolder |
 	bufferHolder := ByteArray new: 8.
 	messageHolder := ByteArray new: 8.
-	moduleHolder := ByteArray new: 8.
 	(llvm createMemoryBufferWithContentsOfFile: aPath asString buffer: bufferHolder message: messageHolder) = 0
 		ifFalse: [
 			^ L2PReadError signal: 'Cannot open ' , aPath asString , ': '
 				  , (self takeMessage: (messageHolder uint64AtOffset: 0)) ].
-	buffer := bufferHolder uint64AtOffset: 0.
-	context := llvm contextCreate.
-	[
-	self installDiagnosticHandler.
-	failed := (llvm parseBitcodeInContext: context buffer: buffer module: moduleHolder) ~= 0.
-	llvm disposeMemoryBuffer: buffer.
-	failed ifTrue: [ ^ L2PReadError signal: (self failureMessageFor: aPath) ].
-	moduleRef := moduleHolder uint64AtOffset: 0.
-	[ self buildModule ] ensure: [ llvm disposeModule: moduleRef ] ]
-		ensure: [ llvm contextDispose: context ].
-	module name: aPath asString.
-	^ module
+	^ self readBuffer: (bufferHolder uint64AtOffset: 0) named: aPath asString
 ]
 
 { #category : 'building' }

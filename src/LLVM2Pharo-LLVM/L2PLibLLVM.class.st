@@ -218,6 +218,13 @@ L2PLibLLVM >> createMemoryBufferWithContentsOfFile: aPath buffer: bufferHolder m
 ]
 
 { #category : 'modules' }
+L2PLibLLVM >> createMemoryBufferWithCopyOf: aByteArray size: aSize name: aName [
+	"Answer a memory buffer that holds its own copy of the bytes."
+
+	^ self ffiCall: #( ulong LLVMCreateMemoryBufferWithMemoryRangeCopy ( void * aByteArray, size_t aSize, String aName ) )
+]
+
+{ #category : 'modules' }
 L2PLibLLVM >> diagnosticDescription: aDiagnosticInfo [
 	"The answer is a C string owned by the caller; see disposeMessage:."
 

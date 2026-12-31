@@ -38,6 +38,15 @@ L2PBitcodeReaderTest >> testArgumentsAndResultHaveIntegerWidths [
 ]
 
 { #category : 'tests' }
+L2PBitcodeReaderTest >> testBitcodeCanBeReadFromBytes [
+
+	| fromBytes |
+	fromBytes := L2PBitcodeReader readBytes: (L2PFixtures bitcodeNamed: 'basics') asFileReference binaryReadStream upToEnd.
+	self assert: fromBytes listing equals: module listing.
+	self should: [ L2PBitcodeReader readBytes: #[ 1 2 3 4 ] ] raise: L2PReadError
+]
+
+{ #category : 'tests' }
 L2PBitcodeReaderTest >> testEveryBlockEndsWithATerminator [
 
 	module definedFunctions do: [ :function |
