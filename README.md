@@ -4,7 +4,7 @@ llvm2pharo reads LLVM bitcode and turns each function into a Pharo method
 (Sista V1 bytecode). No CPU emulator sits in between: a C function becomes a
 method, a C call becomes a message send, and C memory is one `ByteArray`.
 
-It is the translator of the [pharo-linux](https://github.com/pharo-linux)
+It is the translator of the [linux-pharo](https://github.com/linux-pharo)
 project, which adds the Pharo VM to the Linux kernel as an architecture
 (`arch/pharo`), so that the kernel boots inside a Pharo image.
 
