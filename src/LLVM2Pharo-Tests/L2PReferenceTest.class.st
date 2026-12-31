@@ -40,6 +40,23 @@ L2PReferenceTest class >> machineClassOf: aProgramName [
 ]
 
 { #category : 'fixtures' }
+L2PReferenceTest class >> placeableClassOf: aProgramName [
+	"The program translated so that its variables can be placed (L2PModuleCompiler>>relativeData:),
+	and laid out at 1 GiB, an address that the memories of these tests do not have."
+
+	^ (machineClasses ifNil: [ machineClasses := Dictionary new ])
+		  at: aProgramName , ', placeable'
+		  ifAbsentPut: [
+			  | compiler |
+			  compiler := L2PModuleCompiler new.
+			  compiler
+				  relativeData: true;
+				  firstDataAddress: 16r40000000.
+			  (L2PFixtures layoutFileNamed: aProgramName) ifNotNil: [ :file | compiler layoutFile: file ].
+			  compiler compile: (L2PBitcodeReader readFile: (L2PFixtures bitcodeNamed: aProgramName)) ]
+]
+
+{ #category : 'fixtures' }
 L2PReferenceTest class >> reset [
 
 	machineClasses := nil.
@@ -73,6 +90,49 @@ L2PReferenceTest >> assertSameAsReference: aFunctionName in: aProgramName [
 ]
 
 { #category : 'tests' }
+L2PReferenceTest >> testAddressesFromABase [
+	"A program that can be placed answers every call like the reference wherever its
+	variables are. It is laid out at an address that no memory here has, so that a method or
+	a word of the data that kept the address as laid out would read outside the memory and
+	stop. Two machines of one class run in one memory, their variables in different places,
+	and make every call in turn, in the order of the reference: they would disturb each
+	other if they shared a variable."
+
+	self timeLimit: 3 minutes.
+	#( 'basics' 'control' ) do: [ :program |
+		| machineClass first second |
+		machineClass := self class placeableClassOf: program.
+		self assert: machineClass canBePlaced.
+		first := machineClass newAt: 16r10000.
+		second := machineClass newIn: first memory at: 16r48000.
+		(self class expectedCallsOf: program) do: [ :each |
+			| arguments |
+			arguments := each copyFrom: 2 to: each size - 1.
+			self assert: (first call: each first withArguments: arguments) equals: each last.
+			self assert: (second call: each first withArguments: arguments) equals: each last ] ]
+]
+
+{ #category : 'tests' }
+L2PReferenceTest >> testAddressesInTheDataAreListed [
+	"The words of the initial memory that hold addresses of variables are listed, and no
+	others. control.c has nine of them (a pointer, four strings, two structs that point at
+	each other, an address kept as a number, and another pointer), and the compiler adds
+	a list of the three variables marked as used, which is laid out like any other. The
+	table of function pointers is not among them: a function pointer is a number that does
+	not move."
+
+	| machineClass memory base |
+	machineClass := self class placeableClassOf: 'control'.
+	self assert: machineClass dataRelocations size equals: 9 + 3.
+	self assert: machineClass dataRelocations equals: machineClass dataRelocations asSortedCollection asArray.
+	memory := ByteArray new: 16r20000.
+	base := machineClass placeDataIn: memory at: 16r8000.
+	self assert: base equals: 16r8000 - machineClass dataAddress.
+	machineClass dataRelocations do: [ :each |
+		self assert: ((memory uint32AtOffset: base + each) between: 16r8000 and: 16r8000 + machineClass dataSize) ]
+]
+
+{ #category : 'tests' }
 L2PReferenceTest >> testAtomicOperations [
 
 	self assertSameAsReference: 'atomics' in: 'control'
@@ -94,6 +154,13 @@ L2PReferenceTest >> testBytesInMemory [
 L2PReferenceTest >> testFunctionPointers [
 
 	self assertSameAsReference: 'func_ptr'
+]
+
+{ #category : 'tests' }
+L2PReferenceTest >> testFunnelShiftsToTheRight [
+	"Rotations to the right and a shift across two words: llvm.fshr on 32 and 64 bits."
+
+	self assertSameAsReference: 'funnels' in: 'control'
 ]
 
 { #category : 'tests' }
@@ -127,16 +194,15 @@ L2PReferenceTest >> testMultiply64 [
 ]
 
 { #category : 'tests' }
-L2PReferenceTest >> testFunnelShiftsToTheRight [
-	"Rotations to the right and a shift across two words: llvm.fshr on 32 and 64 bits."
-
-	self assertSameAsReference: 'funnels' in: 'control'
-]
-
-{ #category : 'tests' }
 L2PReferenceTest >> testOneHundredTwentyEightBitsAndReversedBits [
 
 	self assertSameAsReference: 'rare' in: 'control'
+]
+
+{ #category : 'tests' }
+L2PReferenceTest >> testPointersInTheData [
+
+	self assertSameAsReference: 'pointers' in: 'control'
 ]
 
 { #category : 'tests' }

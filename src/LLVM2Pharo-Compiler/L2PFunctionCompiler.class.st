@@ -1023,23 +1023,6 @@ L2PFunctionCompiler >> emitSrem: anInstruction [
 	self signedBinary: anInstruction send: #rem:
 ]
 
-{ #category : 'emitting' }
-L2PFunctionCompiler >> emitStopInsteadOf: anInstruction because: aString [
-	"The instruction cannot be translated. In its place the method stops and says why; the
-	send does not return. What it would answer stands for the instruction's value where the
-	user expects one on the stack. At the end of a block it is returned, so that the block
-	still ends."
-
-	builder
-		pushReceiver;
-		pushLiteral: function name;
-		pushLiteral: aString;
-		send: #unsupportedInstructionIn:because:.
-	linker noteStopIn: function.
-	anInstruction == anInstruction block instructions last ifTrue: [ ^ builder returnTop ].
-	(anInstruction hasResult and: [ plan isOnStack: anInstruction ]) ifFalse: [ builder popTop ]
-]
-
 { #category : 'emitting - intrinsics' }
 L2PFunctionCompiler >> emitStackRestore: anInstruction [
 	"llvm.stackrestore(p): give back what was taken from the C stack since the stacksave
@@ -1058,6 +1041,23 @@ L2PFunctionCompiler >> emitStackSave: anInstruction [
 
 	builder pushInstVar: 2.
 	self storeResultOf: anInstruction
+]
+
+{ #category : 'emitting' }
+L2PFunctionCompiler >> emitStopInsteadOf: anInstruction because: aString [
+	"The instruction cannot be translated. In its place the method stops and says why; the
+	send does not return. What it would answer stands for the instruction's value where the
+	user expects one on the stack. At the end of a block it is returned, so that the block
+	still ends."
+
+	builder
+		pushReceiver;
+		pushLiteral: function name;
+		pushLiteral: aString;
+		send: #unsupportedInstructionIn:because:.
+	linker noteStopIn: function.
+	anInstruction == anInstruction block instructions last ifTrue: [ ^ builder returnTop ].
+	(anInstruction hasResult and: [ plan isOnStack: anInstruction ]) ifFalse: [ builder popTop ]
 ]
 
 { #category : 'emitting - memory' }
@@ -1323,6 +1323,18 @@ L2PFunctionCompiler >> initialize [
 	overflowTemps := #(  )
 ]
 
+{ #category : 'emitting - helpers' }
+L2PFunctionCompiler >> isAssemblyWithoutInstructions: aString [
+	"Whether the text of an inline assembly is empty or holds only comments, which start
+	with # in the assembler of the triple the bitcode is compiled for. Some C code writes
+	a comment there to say why the value is hidden."
+
+	^ aString lines allSatisfy: [ :each |
+		  | line |
+		  line := each trimBoth.
+		  line isEmpty or: [ line first = $# ] ]
+]
+
 { #category : 'testing' }
 L2PFunctionCompiler >> isPlainInteger: aType [
 	"An integer this compiler computes with: not an i1 (kept as a Boolean), at most 128 bits.
@@ -1466,6 +1478,7 @@ L2PFunctionCompiler >> push: aValue [
 		^ builder pushLiteral: (aValue type isBoolean
 				   ifTrue: [ false ]
 				   ifFalse: [ 0 ]) ].
+	linker relativeData ifTrue: [ ^ self pushPlaced: aValue ].
 	builder pushLiteral: (linker addressOf: aValue)
 ]
 
@@ -1511,15 +1524,20 @@ L2PFunctionCompiler >> pushNegatedShiftAmount: aValue [
 ]
 
 { #category : 'emitting - helpers' }
-L2PFunctionCompiler >> isAssemblyWithoutInstructions: aString [
-	"Whether the text of an inline assembly is empty or holds only comments, which start
-	with # in the assembler of the triple the bitcode is compiled for. Some C code writes
-	a comment there to say why the value is hidden."
+L2PFunctionCompiler >> pushPlaced: aValue [
+	"Push a constant address of a program that can be placed. The address of a global is the
+	machine's dataBase, its fourth variable, plus the address the global was laid out at:
+	one push and one addition of small integers more than a number in the method."
 
-	^ aString lines allSatisfy: [ :each |
-		  | line |
-		  line := each trimBoth.
-		  line isEmpty or: [ line first = $# ] ]
+	| bases |
+	bases := linker basesIn: aValue.
+	bases = 0 ifTrue: [ ^ builder pushLiteral: (linker addressOf: aValue) ].
+	bases = 1 ifFalse: [
+		^ self unsupported: 'a constant that holds the place of the globals ' , bases printString , ' times' ].
+	builder
+		pushInstVar: 4;
+		pushLiteral: (linker offsetOf: aValue);
+		send: #+
 ]
 
 { #category : 'emitting - helpers' }

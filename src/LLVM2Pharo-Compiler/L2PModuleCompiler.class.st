@@ -7,6 +7,8 @@ I do the part of a linker's work that a single module needs:
 
 Where the numbers and the addresses start can be chosen (firstFunctionNumber:, firstDataAddress:), for a program that is not alone in its memory. dataEnd and dataAlignment say what room the globals took; layOut: finds that out without translating anything.
 
+With relativeData: true the methods hold no address of a global. They add the machine's dataBase to the address the global was laid out at, and the class lists the words of the initial memory that hold such addresses, so that the globals can be placed anywhere, and differently for every machine (L2PMachine class>>placeDataIn:at:). A program that has its memory to itself, like a kernel, does not need that and is translated without.
+
 When the module uses something that is not supported, I do not stop at the first case. I translate everything, collect each case with the function it was met in, and then signal one L2PUnsupported that lists them all with their counts.
 
 	machineClass := L2PModuleCompiler new compile: (L2PBitcodeReader readFile: 'build/c/basics.bc').
@@ -35,7 +37,10 @@ Class {
 		'partlyTranslatedFunctions',
 		'reasons',
 		'currentNotes',
-		'currentStops'
+		'currentStops',
+		'relativeData',
+		'dataRelocations',
+		'unplacedGlobals'
 	],
 	#category : 'LLVM2Pharo-Compiler',
 	#package : 'LLVM2Pharo-Compiler'
@@ -85,6 +90,24 @@ L2PModuleCompiler >> assignFunctionNumbers [
 ]
 
 { #category : 'linking' }
+L2PModuleCompiler >> basesIn: aValue [
+	"How often the place of the program's globals is part of the address aValue stands for:
+	once in the address of a global, not at all in a number, in a function number or in the
+	address of a global that nothing defines (which is 0), and by the rules of arithmetic in
+	a sum or a difference of those."
+
+	aValue isFunction ifTrue: [ ^ 0 ].
+	aValue isGlobal ifTrue: [ ^ (unplacedGlobals includes: aValue) ifTrue: [ 0 ] ifFalse: [ 1 ] ].
+	aValue isConstantInteger ifTrue: [ ^ 0 ].
+	aValue isUndefined ifTrue: [ ^ 0 ].
+	(aValue isKindOf: L2PConstantExpression) ifTrue: [
+		^ aValue opcode == #add
+			  ifTrue: [ (self basesIn: aValue operands first) + (self basesIn: aValue operands second) ]
+			  ifFalse: [ (self basesIn: aValue operands first) - (self basesIn: aValue operands second) ] ].
+	^ self basesIn: aValue base
+]
+
+{ #category : 'linking' }
 L2PModuleCompiler >> buildMemory [
 	"The bytes of the linear memory from firstDataAddress up to dataEnd, with the globals
 	written. The rest of the memory starts as zeros and is not kept anywhere."
@@ -92,6 +115,7 @@ L2PModuleCompiler >> buildMemory [
 	| base memory |
 	base := self firstDataAddress.
 	memory := ByteArray new: dataLimit - base.
+	dataRelocations := OrderedCollection new.
 	module globals do: [ :each |
 		each isDeclaration ifFalse: [ self write: each initializer at: (addresses at: each) - base into: memory ] ].
 	^ memory
@@ -115,6 +139,12 @@ L2PModuleCompiler >> compile: aModule [
 		functionSelectors: self functionTable;
 		selectorsByName: self selectorsByName;
 		signaturesByName: self signaturesByName.
+	relativeData ifTrue: [
+		machineClass
+			dataAddress: self firstDataAddress
+			size: dataLimit - self firstDataAddress
+			alignment: dataAlignment
+			relocations: dataRelocations asSortedCollection asArray ].
 	machineClass requiredSelectors: self requiredSelectors.
 	stubUnsupported ifFalse: [ self signalUnsupported ].
 	methods do: [ :each |
@@ -228,6 +258,8 @@ L2PModuleCompiler >> initialize [
 	stubbedFunctions := OrderedCollection new.
 	partlyTranslatedFunctions := OrderedCollection new.
 	reasons := IdentityDictionary new.
+	relativeData := false.
+	unplacedGlobals := IdentitySet new.
 	selectorBases := Set new
 ]
 
@@ -277,10 +309,14 @@ L2PModuleCompiler >> layOutGlobals [
 			each isDeclaration
 				ifTrue: [
 					self noteUnsupported: 'the external global @' , each name in: 'the module'.
+					unplacedGlobals add: each.
 					addresses at: each put: 0 ]
 				ifFalse: [ place value: each ] ] ].
-	"Leave at least as much room for the stack and the heap as the globals take."
-	[ next > (memorySize // 2) ] whileTrue: [ memorySize := memorySize * 2 ]
+	"Leave at least as much room for the stack and the heap as the globals take. Globals that
+	are placed later are counted from where a memory begins: the address they are laid out
+	at may be one that no memory has."
+	[ (relativeData ifTrue: [ next - self firstDataAddress ] ifFalse: [ next ]) > (memorySize // 2) ] whileTrue: [
+		memorySize := memorySize * 2 ]
 ]
 
 { #category : 'accessing' }
@@ -392,6 +428,25 @@ L2PModuleCompiler >> noteUnsupported: what in: where [
 	currentNotes ifNotNil: [ currentNotes add: what ]
 ]
 
+{ #category : 'linking' }
+L2PModuleCompiler >> offsetOf: aValue [
+	"For an address that holds the place of the globals once (basesIn:): what a method adds
+	to the machine's dataBase to get it. It is the address as laid out, but not cut to the
+	width of its type on the way: the sum with the base is what has to fit, and a global at 0
+	minus 4 is -4 here."
+
+	aValue isGlobal ifTrue: [ ^ addresses at: aValue ].
+	(aValue isKindOf: L2PConstantExpression) ifTrue: [
+		| left right |
+		left := self offsetOf: aValue operands first.
+		right := self offsetOf: aValue operands second.
+		^ aValue opcode == #add
+			  ifTrue: [ left + right ]
+			  ifFalse: [ left - right ] ].
+	(aValue isKindOf: L2PConstantOffset) ifTrue: [ ^ (self offsetOf: aValue base) + aValue offset ].
+	^ self addressOf: aValue
+]
+
 { #category : 'accessing' }
 L2PModuleCompiler >> partlyTranslatedFunctions [
 	"With stubUnsupported: true, the functions that hold instructions that could not be
@@ -407,6 +462,24 @@ L2PModuleCompiler >> reasonsFor: aFunction [
 	stubbedFunctions, each thing once, in order."
 
 	^ reasons at: aFunction ifAbsent: [ #(  ) ]
+]
+
+{ #category : 'accessing' }
+L2PModuleCompiler >> relativeData [
+
+	^ relativeData
+]
+
+{ #category : 'accessing' }
+L2PModuleCompiler >> relativeData: aBoolean [
+	"When true, the program can be placed: its methods form the address of a global from the
+	machine's dataBase and the address the global was laid out at (firstDataAddress: says
+	where that begins; any number will do, and one that is no address of any memory makes a
+	forgotten base show), and its class lists the words of the initial memory that hold such
+	addresses. See L2PMachine class>>placeDataIn:at:. Unless told so, addresses are numbers
+	in the methods, and the globals are where they were laid out."
+
+	relativeData := aBoolean
 ]
 
 { #category : 'linking' }
@@ -494,10 +567,32 @@ L2PModuleCompiler >> write: aConstant at: anAddress into: aByteArray [
 	size := aConstant type byteSize.
 	(aConstant type isInteger or: [ aConstant type isPointer ]) ifFalse: [
 		^ self noteUnsupported: 'a global initializer of type ' , aConstant type printString in: 'the module' ].
+	(relativeData and: [ aConstant isConstantInteger not ]) ifTrue: [ ^ self writeAddress: aConstant at: anAddress size: size into: aByteArray ].
 	aByteArray
 		perform: (#( #uint8AtOffset:put: #uint16AtOffset:put: nil #uint32AtOffset:put: nil nil nil #uint64AtOffset:put: ) at: size)
 		with: anAddress
 		with: (aConstant isConstantInteger
 				 ifTrue: [ aConstant value ]
 				 ifFalse: [ self addressOf: aConstant ])
+]
+
+{ #category : 'linking' }
+L2PModuleCompiler >> writeAddress: aConstant at: anAddress size: aSize into: aByteArray [
+	"Of a program that can be placed: write a word of the initial memory that is computed
+	from addresses. When it holds the place of the globals, it is written as laid out and
+	listed, for whoever places the globals to adjust. Only a 32-bit word can be listed."
+
+	| bases |
+	bases := self basesIn: aConstant.
+	bases = 0 ifTrue: [
+		^ aByteArray
+			  perform: (#( #uint8AtOffset:put: #uint16AtOffset:put: nil #uint32AtOffset:put: nil nil nil #uint64AtOffset:put: ) at: aSize)
+			  with: anAddress
+			  with: (self addressOf: aConstant) ].
+	(bases = 1 and: [ aSize = 4 ]) ifFalse: [
+		^ self
+			  noteUnsupported: 'a global initializer of ' , aSize printString , ' bytes that holds the place of the globals ' , bases printString , ' times'
+			  in: 'the module' ].
+	dataRelocations add: anAddress + self firstDataAddress.
+	aByteArray uint32AtOffset: anAddress put: ((self offsetOf: aConstant) bitAnd: 16rFFFFFFFF)
 ]

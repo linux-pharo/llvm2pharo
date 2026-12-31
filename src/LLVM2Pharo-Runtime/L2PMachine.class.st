@@ -4,10 +4,16 @@ I am the machine that translated functions run on. Every function of a translate
 - memory: the linear memory, one ByteArray. C addresses are byte offsets into it. Address 0 is the null pointer; the first bytes are never handed out.
 - stackPointer: the top of the C stack inside the linear memory. It grows downwards from the end. Only objects whose address is taken live there; everything else is in method temporaries.
 - functionTable: selectors by function number. A function pointer is a function number, and an indirect call looks the selector up here.
+- dataBase: how far this machine's variables are from where the program was laid out. Only the methods of a program that can be placed read it (below); 0 otherwise.
 
-Translated code reads these three instance variables by position, so their order must not change.
+Translated code reads these four instance variables by position, so their order must not change.
 
 My subclasses are created by L2PModuleCompiler, which also fills the class-side variables: the size of the linear memory, the bytes it starts with (only the range the globals are in, laid out and initialized; the rest is zeros and is not kept), the function table, and the selector of each function by its C name.
+
+A program that can be placed (L2PModuleCompiler>>relativeData:) holds no address of its own variables in its methods: where a function names a variable, its method adds dataBase to the address the variable was laid out at. One class then serves machines whose variables are in different places, and several of them in one memory. Its class also knows where the variables were laid out (dataAddress), what room they take (dataSize, dataAlignment), and which words of their initial contents hold addresses of variables (dataRelocations); placeDataIn:at: writes the initial contents anywhere and adjusts those words.
+
+	machine := machineClass newAt: 16r30000.            ""a memory of its own, the variables from there on""
+	base := machineClass placeDataIn: memory at: 16r30000.   ""or in a memory that exists; the answer is the dataBase to run with""
 "
 Class {
 	#name : 'L2PMachine',
@@ -15,7 +21,8 @@ Class {
 	#instVars : [
 		'memory',
 		'stackPointer',
-		'functionTable'
+		'functionTable',
+		'dataBase'
 	],
 	#classInstVars : [
 		'initialMemory',
@@ -24,11 +31,66 @@ Class {
 		'signaturesByName',
 		'requiredSelectors',
 		'initialMemoryAddress',
-		'memorySize'
+		'memorySize',
+		'dataAddress',
+		'dataSize',
+		'dataAlignment',
+		'dataRelocations'
 	],
 	#category : 'LLVM2Pharo-Runtime',
 	#package : 'LLVM2Pharo-Runtime'
 }
+
+{ #category : 'placing' }
+L2PMachine class >> canBePlaced [
+	"Whether the methods take the addresses of the program's variables from the machine's
+	dataBase, so that the variables can be anywhere (L2PModuleCompiler>>relativeData:)."
+
+	^ dataRelocations notNil
+]
+
+{ #category : 'placing' }
+L2PMachine class >> dataAddress [
+	"Where the program's variables were laid out: the address the first of them would have
+	in a machine whose dataBase is 0. Of a program that can be placed."
+
+	^ dataAddress
+]
+
+{ #category : 'placing' }
+L2PMachine class >> dataAddress: anAddress size: aSize alignment: anAlignment relocations: anArray [
+	"What L2PModuleCompiler and L2PMethodFileLoader know about a program that can be placed."
+
+	dataAddress := anAddress.
+	dataSize := aSize.
+	dataAlignment := anAlignment.
+	dataRelocations := anArray
+]
+
+{ #category : 'placing' }
+L2PMachine class >> dataAlignment [
+	"What the address the variables are placed at must be a multiple of."
+
+	^ dataAlignment
+]
+
+{ #category : 'placing' }
+L2PMachine class >> dataRelocations [
+	"Where the initial contents of the variables hold addresses of the program's own
+	variables: the addresses, as laid out and in order, of 32-bit words. Whoever places the
+	variables elsewhere adds to each word how far they moved. nil for a program that cannot
+	be placed."
+
+	^ dataRelocations
+]
+
+{ #category : 'placing' }
+L2PMachine class >> dataSize [
+	"How many bytes the program's variables take from dataAddress on, those that start as
+	zeros included."
+
+	^ dataSize
+]
 
 { #category : 'accessing' }
 L2PMachine class >> functionSelectors [
@@ -91,6 +153,23 @@ L2PMachine class >> missingSelectors [
 ]
 
 { #category : 'instance creation' }
+L2PMachine class >> newAt: anAddress [
+	"A machine with a memory of its own in which the program's variables start at anAddress,
+	a multiple of dataAlignment. The program must be one that can be placed."
+
+	^ self basicNew setMemory: (ByteArray new: self memorySize) dataAt: anAddress
+]
+
+{ #category : 'instance creation' }
+L2PMachine class >> newIn: aByteArray at: anAddress [
+	"A machine in a memory that exists, with the program's variables from anAddress on,
+	where the memory is zeros. Several machines can live in one memory this way; each call
+	of one must be over before another is called, as they all start their stack at the end."
+
+	^ self basicNew setMemory: aByteArray dataAt: anAddress
+]
+
+{ #category : 'instance creation' }
 L2PMachine class >> newMemory [
 	"A linear memory as the program expects to find it when it starts."
 
@@ -102,6 +181,28 @@ L2PMachine class >> newMemory [
 		with: initialMemory
 		startingAt: 1.
 	^ memory
+]
+
+{ #category : 'placing' }
+L2PMachine class >> placeDataIn: aByteArray at: anAddress [
+	"Write the initial contents of the program's variables into aByteArray so that they
+	start at anAddress, and answer the dataBase of a machine that runs there. The range must
+	be zeros: the variables that start as zeros are not written. The words that hold
+	addresses of variables get the address the variable has here."
+
+	| base |
+	self canBePlaced ifFalse: [ ^ self error: 'The methods of this program hold the addresses of its variables; they cannot be placed elsewhere' ].
+	base := anAddress - dataAddress.
+	aByteArray
+		replaceFrom: base + self initialMemoryAddress + 1
+		to: base + self initialMemoryAddress + initialMemory size
+		with: initialMemory
+		startingAt: 1.
+	dataRelocations do: [ :each |
+		aByteArray
+			uint32AtOffset: base + each
+			put: ((aByteArray uint32AtOffset: base + each) + base bitAnd: 16rFFFFFFFF) ].
+	^ base
 ]
 
 { #category : 'accessing' }
@@ -209,11 +310,19 @@ L2PMachine >> call: aFunctionName withArguments: anArray [
 	^ self class unsigned: result bits: signature last
 ]
 
+{ #category : 'accessing' }
+L2PMachine >> dataBase [
+	"How far my variables are from where the program was laid out."
+
+	^ dataBase
+]
+
 { #category : 'initialization' }
 L2PMachine >> initialize [
 
 	super initialize.
 	memory := self class newMemory.
+	dataBase := 0.
 	stackPointer := memory size.
 	functionTable := self class functionSelectors
 ]
@@ -249,6 +358,15 @@ L2PMachine >> reverseBitsOf: anInteger width: aWidth [
 		result := (result bitShift: 1) + (rest bitAnd: 1).
 		rest := rest bitShift: -1 ].
 	^ result
+]
+
+{ #category : 'initialization' }
+L2PMachine >> setMemory: aByteArray dataAt: anAddress [
+
+	memory := aByteArray.
+	dataBase := self class placeDataIn: memory at: anAddress.
+	stackPointer := memory size.
+	functionTable := self class functionSelectors
 ]
 
 { #category : 'accessing' }

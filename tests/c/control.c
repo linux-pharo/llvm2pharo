@@ -354,3 +354,41 @@ unsigned long long funnels(unsigned long long a, unsigned long long b, unsigned 
 		r32 += (low >> s) | (high << (32 - s));
 	return r64 ^ ((b >> (n & 63)) | (b << (-n & 63))) ^ r32;
 }
+
+/* variables whose initial contents are addresses of other variables: a pointer into the
+ * middle of an array, a table of strings, two structs that point at each other, and the
+ * address one past an array minus a constant. None is static or const, so the compiler
+ * has to read them from memory. A program whose variables are placed when it is loaded
+ * has to adjust every one of these words. */
+int cells[8] = { 3, 1, 4, 1, 5, 9, 2, 6 };
+int *middle = &cells[4];
+const char *words[4] = { "zero", "one", "two", "three" };
+struct ring {
+	struct ring *next;
+	int value;
+};
+struct ring ring_b;
+struct ring ring_a = { &ring_b, 7 };
+struct ring ring_b = { &ring_a, 11 };
+unsigned long past = (unsigned long)&cells[8] - 12;
+int untouched;
+int *nothing_yet = &untouched;
+
+unsigned pointers(unsigned a, unsigned b)
+{
+	const char *word = words[a & 3];
+	struct ring *ring = (b & 1) ? &ring_a : ring_b.next;
+	unsigned r = 0, i;
+
+	for (i = 0; word[i]; i++)
+		r = r * 31 + (unsigned char)word[i];
+	for (i = 0; i < (b & 7); i++)
+		ring = ring->next;
+	r += (unsigned)ring->value * 1000u;
+	r += (unsigned)*middle << 4;
+	r += (unsigned)*(int *)past;
+	*nothing_yet += (int)(a & 0xff);
+	ring->value += (int)(b & 3);
+	middle = &cells[(a + b) % 8];
+	return r + (unsigned)untouched + (unsigned)(middle - cells);
+}
