@@ -1,0 +1,215 @@
+"
+I check the way a translated program travels to another image: L2PMethodFileWriter writes it to bytes, L2PMethodFileLoader makes a class from the bytes, and that class must behave as the original does. I also damage the bytes in every way the loader says it notices, and expect it to say so.
+"
+Class {
+	#name : 'L2PMethodFileTest',
+	#superclass : 'TestCase',
+	#classInstVars : [
+		'fileBytes'
+	],
+	#category : 'LLVM2Pharo-Tests',
+	#package : 'LLVM2Pharo-Tests'
+}
+
+{ #category : 'fixtures' }
+L2PMethodFileTest class >> fileBytes [
+	"Writing the program once is enough for all tests of this class."
+
+	^ fileBytes ifNil: [ fileBytes := L2PMethodFileWriter bytesOf: self originalClass ]
+]
+
+{ #category : 'fixtures' }
+L2PMethodFileTest class >> originalClass [
+
+	^ L2PReferenceTest machineClassOf: 'basics'
+]
+
+{ #category : 'fixtures' }
+L2PMethodFileTest class >> reset [
+
+	fileBytes := nil
+]
+
+{ #category : 'asserting' }
+L2PMethodFileTest >> assertLoading: aByteArray failsMentioning: aString [
+
+	self
+		should: [ L2PMethodFileLoader loadBytes: aByteArray ]
+		raise: L2PMethodFileError
+		withExceptionDo: [ :error |
+			self
+				assert: (error messageText includesSubstring: aString)
+				description: 'Expected the message to mention "' , aString , '", it is: ' , error messageText ]
+]
+
+{ #category : 'fixtures' }
+L2PMethodFileTest >> bytes [
+
+	^ self class fileBytes copy
+]
+
+{ #category : 'fixtures' }
+L2PMethodFileTest >> bytesWithSection: aTag content: aByteArray [
+	"The file with one more section before END., and the checksum that goes with it."
+
+	| body |
+	body := (self bytes allButLast: 9) , aTag asByteArray , (ByteArray with: aByteArray size) , aByteArray.
+	^ self withEnd: body
+]
+
+{ #category : 'tests' }
+L2PMethodFileTest >> testAUnknownSectionThatMayBeSkippedIsSkipped [
+
+	| loaded |
+	loaded := L2PMethodFileLoader loadBytes: (self bytesWithSection: 'note' content: #[ 1 2 3 ]).
+	self assert: loaded methods size equals: self class originalClass methods size
+]
+
+{ #category : 'tests' }
+L2PMethodFileTest >> testAnswersLikeTheReferenceAfterLoading [
+
+	| machine calls different |
+	machine := (L2PMethodFileLoader loadBytes: self bytes) new.
+	calls := L2PReferenceTest expectedCallsOf: 'basics'.
+	self assert: calls size >= 4000.
+	different := calls reject: [ :each | (machine call: each first withArguments: (each copyFrom: 2 to: each size - 1)) = each last ].
+	self assert: different isEmpty description: different size printString , ' calls differ from the reference after loading'
+]
+
+{ #category : 'tests' }
+L2PMethodFileTest >> testCodeForAnInstructionSetTheVMLacksIsSkipped [
+	"A second CODE section for an invented instruction set, holding a broken version of one
+	method. Without that set the portable method stays; with it the method is replaced."
+
+	| selector content file loader plain replaced |
+	selector := self class originalClass selectorOf: 'op_add'.
+	content := (WriteStream on: ByteArray new)
+		           nextPut: 6;
+		           nextPutAll: 'future' asByteArray;
+		           nextPut: 1;
+		           nextPut: selector size;
+		           nextPutAll: selector asByteArray;
+		           nextPutAll: #[ 2 2 0 0 1 92 ];
+		           contents.
+	file := self bytesWithSection: 'CODE' content: content.
+	loader := L2PMethodFileLoader new.
+	plain := loader loadBytes: file.
+	self assert: loader skippedInstructionSets asArray equals: #( 'future' ).
+	self assert: (plain new call: 'op_add' withArguments: #( 3 4 )) equals: 7.
+	replaced := L2PMethodFileLoader new
+		            instructionSets: #( 'future' );
+		            loadBytes: file.
+	self assert: (replaced >> selector) size < (plain >> selector) size
+]
+
+{ #category : 'tests' }
+L2PMethodFileTest >> testLoadedClassHoldsWhatTheOriginalHolds [
+
+	| original loaded |
+	original := self class originalClass.
+	loaded := L2PMethodFileLoader loadBytes: self bytes.
+	self assert: loaded superclass identicalTo: original superclass.
+	self assert: loaded initialMemory equals: original initialMemory.
+	self assert: loaded functionSelectors equals: original functionSelectors.
+	self assert: loaded methods size equals: original methods size.
+	original methods do: [ :each |
+		| copy |
+		copy := loaded >> each selector.
+		self assert: copy header equals: each header.
+		self assert: copy literals equals: each literals.
+		self assert: copy bytecodes equals: each bytecodes.
+		self assert: copy size equals: each size.
+		self assert: copy selector equals: each selector.
+		self assert: copy methodClass identicalTo: loaded ].
+	#( 'mix_loop' 'mul64' 'struct_ptr' ) do: [ :name |
+		self assert: (loaded selectorOf: name) equals: (original selectorOf: name).
+		self assert: (loaded signatureOf: name) equals: (original signatureOf: name) ]
+]
+
+{ #category : 'tests' }
+L2PMethodFileTest >> testNamesASectionItDoesNotKnow [
+
+	self assertLoading: (self bytesWithSection: 'XTRA' content: #[ 1 2 3 ]) failsMentioning: 'XTRA'
+]
+
+{ #category : 'tests' }
+L2PMethodFileTest >> testNamesTheSelectorsTheClassAboveLacks [
+
+	| content |
+	content := (WriteStream on: ByteArray new)
+		           nextPut: 1;
+		           nextPut: 9;
+		           nextPutAll: 'host_fly:' asByteArray;
+		           nextPut: 8;
+		           nextPutAll: 'llvm.fly' asByteArray;
+		           contents.
+	self assertLoading: (self bytesWithSection: 'NEED' content: content) failsMentioning: 'host_fly: (llvm.fly)'
+]
+
+{ #category : 'tests' }
+L2PMethodFileTest >> testNoticesAChangedByte [
+
+	| file |
+	file := self bytes.
+	file at: file size // 2 put: ((file at: file size // 2) bitXor: 1).
+	self assertLoading: file failsMentioning: 'checksum'
+]
+
+{ #category : 'tests' }
+L2PMethodFileTest >> testNoticesAFileCutShort [
+
+	self assertLoading: (self bytes first: self bytes size // 2) failsMentioning: 'incomplete'
+]
+
+{ #category : 'tests' }
+L2PMethodFileTest >> testRefusesAFileThatIsNotAMethodFile [
+
+	self assertLoading: 'BC' asByteArray , #[ 192 222 1 2 3 4 5 6 7 8 ] failsMentioning: 'not a method file'
+]
+
+{ #category : 'tests' }
+L2PMethodFileTest >> testRefusesANewerVersionOfTheFormat [
+
+	| file |
+	file := self bytes.
+	file at: 5 put: L2PMethodFileFormat version + 1.
+	self assertLoading: (self withEnd: (file allButLast: 9)) failsMentioning: 'version ' , (L2PMethodFileFormat version + 1) printString
+]
+
+{ #category : 'tests' }
+L2PMethodFileTest >> testRefusesAnotherKindOfFile [
+
+	| file |
+	file := self bytes.
+	file at: 9 put: 1.
+	self assertLoading: (self withEnd: (file allButLast: 9)) failsMentioning: 'kind 1'
+]
+
+{ #category : 'tests' }
+L2PMethodFileTest >> testTheHeaderIsAtFixedPlaces [
+	"What a reader that stops after the header relies on."
+
+	| file |
+	file := self class fileBytes.
+	self assert: (file first: 4) asString equals: 'LPMF'.
+	self assert: (file uint32AtOffset: 4) equals: L2PMethodFileFormat version.
+	self assert: (file uint32AtOffset: 8) equals: 0.
+	self assert: (file uint32AtOffset: 12) equals: self class originalClass initialMemory size.
+	self assert: (file copyFrom: 25 to: 28) asString equals: 'info'
+]
+
+{ #category : 'tests' }
+L2PMethodFileTest >> testTheMemoryIsWrittenWithoutItsZeros [
+
+	self assert: self class fileBytes size < (self class originalClass initialMemory size // 10)
+]
+
+{ #category : 'fixtures' }
+L2PMethodFileTest >> withEnd: aByteArray [
+	"The bytes followed by an END. section with their checksum."
+
+	| checksum |
+	checksum := L2PMethodFileFormat checksumOf: aByteArray upTo: aByteArray size.
+	^ aByteArray , L2PMethodFileFormat endTag asByteArray , #[ 4 ]
+	  , ((3 to: 0 by: -1) collect: [ :index | (checksum bitShift: index * -8) bitAnd: 255 ]) asByteArray
+]
