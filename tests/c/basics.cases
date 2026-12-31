@@ -1,0 +1,6 @@
+# Functions to compare against the reference run, with their C signatures
+# reduced to integer widths:  name  argument types  ->  result type
+mix_loop    i32 i32      -> i32
+struct_ptr  i32 i32 i32  -> i64
+func_ptr    i32 i32 i32  -> i32
+mul64       i64 i64      -> i64
