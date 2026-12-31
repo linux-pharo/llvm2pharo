@@ -61,8 +61,9 @@ as it happens, including what does not work yet and what was tried and dropped.
   assembly, and whatever else the kernel turns out to need. These are added in the order
   of how often the kernel uses them, once it can be compiled to bitcode.
 - Speed. It is 10 to 100 times slower than the WebAssembly reference on the
-  test functions (`scripts/measure.sh`); 64-bit arithmetic is the slowest
-  part, and a negative `int` widened to 64 bits is enough to reach it. Where
+  test functions (`scripts/measure.sh`); values beyond 2^60 in either
+  direction are the slowest part (64-bit values are kept signed, so small
+  negative numbers are not among them). Where
   the time goes and what is planned:
   [performance](https://github.com/linux-pharo/linux-pharo/blob/main/docs/design/performance.md).
 - Linking several modules, and laying out a kernel image.
