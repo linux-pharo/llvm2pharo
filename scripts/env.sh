@@ -19,5 +19,8 @@ export LLVM2PHARO_PHARO_BUILD="$PHARO_BUILD"
 
 run_pharo() {
 	# The image is opened read-only in practice: nothing here saves it.
-	"$PHARO_VM" --headless "$PHARO_IMAGE" st "$@"
+	# --no-default-preferences: without it Pharo looks for its settings in the home
+	# directory at startup and, finding none, wants a UUID for this computer, which
+	# a VM older than 10.3.9 cannot give.
+	"$PHARO_VM" --headless "$PHARO_IMAGE" --no-default-preferences st "$@"
 }
