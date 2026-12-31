@@ -1,5 +1,5 @@
 "Translate the bitcode file named by LLVM2PHARO_BITCODE as a whole, without running it, and
-say how it went: how many functions became methods, how many could not, how the methods
+say how it went: how many functions became methods, how many only in part, how many not, how the methods
 stand against the limits of a method, how large the result is, how long it took.
 LLVM2PHARO_LAYOUT, when set, names the layout rules (L2PModuleCompiler>>layoutFile:)."
 | out environment compiler module machineClass readTime translateTime methods bytes count |
@@ -15,7 +15,8 @@ count := [ :block | (methods count: block) printString ].
 bytes := methods inject: 0 into: [ :sum :each | sum + each sizeInMemory ].
 out
 	nextPutAll: 'functions defined: '; nextPutAll: module definedFunctions size printString; lf;
-	nextPutAll: 'translated: '; nextPutAll: (module definedFunctions size - compiler stubbedFunctions size) printString; lf;
+	nextPutAll: 'translated: '; nextPutAll: (module definedFunctions size - compiler stubbedFunctions size - compiler partlyTranslatedFunctions size) printString; lf;
+	nextPutAll: 'translated in part (a stop at each instruction that could not be): '; nextPutAll: compiler partlyTranslatedFunctions size printString; lf;
 	nextPutAll: 'not translated (a stub that fails when called): '; nextPutAll: compiler stubbedFunctions size printString; lf;
 	nextPutAll: 'functions declared and left to the host: '; nextPutAll: (module functions count: [ :each | each isDeclaration and: [ each isIntrinsic not ] ]) printString; lf;
 	nextPutAll: 'host hooks (assembly, intrinsics of another machine): '; nextPutAll: compiler hostHooks size printString; lf;
@@ -32,6 +33,12 @@ out
 	nextPutAll: 'Not supported, most frequent first (count, what):'; lf.
 (L2PUnsupported new entries: compiler unsupportedEntries) counts do: [ :each |
 	out nextPutAll: (each value printString padLeftTo: 8); nextPutAll: '  '; nextPutAll: each key; lf ].
+compiler partlyTranslatedFunctions ifNotEmpty: [ :functions |
+	out lf; nextPutAll: 'Translated in part (function, what its stops stand for):'; lf.
+	functions do: [ :each | out nextPutAll: '  '; nextPutAll: each name; nextPutAll: '  '; nextPutAll: (', ' join: (compiler reasonsFor: each)); lf ] ].
+compiler stubbedFunctions ifNotEmpty: [ :functions |
+	out lf; nextPutAll: 'Not translated (function, why):'; lf.
+	functions do: [ :each | out nextPutAll: '  '; nextPutAll: each name; nextPutAll: '  '; nextPutAll: (', ' join: (compiler reasonsFor: each)); lf ] ].
 out flush.
 Smalltalk exit: 0
 !

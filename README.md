@@ -71,6 +71,14 @@ as it happens, including what does not work yet and what was tried and dropped.
   implement is chosen.
 - Refusing the rest by name: one error lists every unsupported thing in the
   module, how often it occurs and in which functions.
+- Or going on without it (`L2PModuleCompiler>>stubUnsupported:`, which the
+  scripts that translate whole programs use): an instruction that cannot be
+  translated becomes a stop in its place that names it, so the function
+  works on every path that does not get there. A C library's `printf` holds
+  floating-point code and still prints integers and strings. A function that
+  cannot be translated as a whole stops when it is called. `scripts/report.sh`
+  counts the three kinds apart: translated, translated in part, not
+  translated.
 - Printing a listing of what was read (`scripts/listing.sh`), numbered like
   the output of `llvm-dis`.
 - Choosing which libLLVM to open in one place, and reporting the reader's
@@ -78,10 +86,12 @@ as it happens, including what does not work yet and what was tried and dropped.
 
 **Does not work yet**
 
-- Floating point, vectors, loads and stores of 128-bit integers.
-- Running that whole kernel: there is no `arch/pharo` yet, and 316 of its
-  methods have more literals than the JIT of a released VM accepts (60). These are added in the order
-  of how often the kernel uses them, once it can be compiled to bitcode.
+- Floating point, vectors, loads and stores of 128-bit integers, jumps to
+  the address of a label.
+- Running the Linux/Wasm kernel: its host does not exist, and 316 of its
+  methods have more literals than the JIT of a released VM accepts (60).
+  The kernel that runs is the one built for `arch/pharo`, in the
+  [linux-pharo](https://github.com/linux-pharo/linux-pharo) repository.
 - Speed. It is 10 to 100 times slower than the WebAssembly reference on the
   test functions (`scripts/measure.sh`); values beyond 2^60 in either
   direction are the slowest part (64-bit values are kept signed, so small

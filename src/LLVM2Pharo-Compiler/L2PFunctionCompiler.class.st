@@ -11,7 +11,9 @@ How a function maps to a method:
 - A call is a send to self. An indirect call looks the selector up in the function table (instance variable 3) and uses perform:. The undeclared arguments of a variadic call go to the C stack, and their address is one more argument.
 - An alloca takes space from the C stack in memory (stack pointer, instance variable 2). The stack pointer is saved on entry and put back before every return.
 
-I implement the instructions that the code this project targets really contains, and nothing ahead of need. What to add next is chosen by counting (scripts/census.sh). For anything else I tell the module compiler what I met and go on, so that it can report every case at once; the method I answer is then not installed.
+I implement the instructions that the code this project targets really contains, and nothing ahead of need. What to add next is chosen by counting (scripts/census.sh). For anything else I tell the module compiler what I met and go on, so that it can report every case at once. In the place of an instruction I do not implement the method stops, saying which (emitStopInsteadOf:because:): the function works on every path that does not get there. The module compiler decides whether such a method is installed.
+
+An emitter decides whether it can translate its instruction before it emits anything, and sends unsupported: at most once. emit: checks that; a method whose emitter did otherwise is not answered.
 "
 Class {
 	#name : 'L2PFunctionCompiler',
@@ -28,11 +30,14 @@ Class {
 		'layout',
 		'order',
 		'plan',
-		'withoutStackPlan'
+		'withoutStackPlan',
+		'refusal',
+		'brokenStop'
 	],
 	#classVars : [
 		'EmitSelectors',
 		'KeepExpressionsOnStack',
+		'SequenceIndex',
 		'SlotNames'
 	],
 	#category : 'LLVM2Pharo-Compiler',
@@ -106,6 +111,7 @@ L2PFunctionCompiler >> compileOnce: aFunction for: aModuleCompiler [
 			storeTemp: self savedStackPointerTemp;
 			popTop ].
 	layout do: [ :each | self emitBlock: each ].
+	brokenStop ifTrue: [ ^ nil ].
 	^ [ builder ir compiledMethod ]
 		  on: Error
 		  do: [ :error |
@@ -121,6 +127,13 @@ L2PFunctionCompiler >> countBackJumps [
 		block successors do: [ :successor |
 			(order at: successor) <= (order at: block) ifTrue: [
 				backJumpCounts at: successor put: (backJumpCounts at: successor ifAbsent: [ 0 ]) + 1 ] ] ]
+]
+
+{ #category : 'emitting' }
+L2PFunctionCompiler >> currentSequence [
+	"The instructions the builder is adding to. It has no accessor for them."
+
+	^ builder instVarAt: (SequenceIndex ifNil: [ SequenceIndex := OCIRBuilder allInstVarNames indexOf: #currentSequence ])
 ]
 
 { #category : 'compiling' }
@@ -168,12 +181,24 @@ L2PFunctionCompiler >> emit: anInstruction [
 	"The method for an opcode is emit<Opcode>:. Its selector is looked up once per opcode:
 	making a Symbol for every instruction was a third of the time of translating a kernel."
 
-	| selector |
+	| selector outer sequence size |
 	selector := (EmitSelectors ifNil: [ EmitSelectors := IdentityDictionary new ])
 		            at: anInstruction opcode
 		            ifAbsentPut: [ ('emit' , anInstruction opcode capitalized , ':') asSymbol ].
-	(self respondsTo: selector) ifFalse: [ ^ self unsupported: 'the instruction ' , anInstruction opcode ].
-	self perform: selector with: anInstruction
+	"An instruction kept on the stack is emitted from inside the emitter of its user (push:)."
+	outer := refusal.
+	refusal := nil.
+	sequence := self currentSequence.
+	size := sequence size.
+	(self respondsTo: selector)
+		ifTrue: [ self perform: selector with: anInstruction ]
+		ifFalse: [ self unsupported: 'the instruction ' , anInstruction opcode ].
+	refusal ifNotNil: [ :why |
+		"A stop can take the instruction's place only when nothing of it was emitted."
+		(self currentSequence == sequence and: [ sequence size = size ])
+			ifTrue: [ self emitStopInsteadOf: anInstruction because: why ]
+			ifFalse: [ brokenStop := true ] ].
+	refusal := outer
 ]
 
 { #category : 'emitting - intrinsics' }
@@ -246,6 +271,8 @@ L2PFunctionCompiler >> emitAtomicrmw: anInstruction [
 		^ self unsupported: 'atomicrmw on ' , type printString ].
 	(#( #xchg #add #sub #and #nand #or #xor #max #min #umax #umin ) includes: operation) ifFalse: [
 		^ self unsupported: 'atomicrmw ' , operation ].
+	((#( #umax #umin ) includes: operation) and: [ self isWide: type ]) ifTrue: [
+		^ self unsupported: 'atomicrmw ' , operation , ' on ' , type printString ].
 	self pushLoadOf: type at: pointer.
 	self storeResultOf: anInstruction.
 	self storeOf: type at: pointer value: [
@@ -262,7 +289,6 @@ L2PFunctionCompiler >> emitAtomicrmw: anInstruction [
 					send: #bitXor: ] ].
 		(#( #umax #umin ) includes: operation) ifTrue: [
 			self pushTempOf: anInstruction.
-			(self isWide: type) ifTrue: [ self unsupported: 'atomicrmw ' , operation , ' on ' , type printString ].
 			self push: value.
 			builder send: (operation == #umax ifTrue: [ #max: ] ifFalse: [ #min: ]) ].
 		(#( #max #min ) includes: operation) ifTrue: [
@@ -959,6 +985,23 @@ L2PFunctionCompiler >> emitSrem: anInstruction [
 	self signedBinary: anInstruction send: #rem:
 ]
 
+{ #category : 'emitting' }
+L2PFunctionCompiler >> emitStopInsteadOf: anInstruction because: aString [
+	"The instruction cannot be translated. In its place the method stops and says why; the
+	send does not return. What it would answer stands for the instruction's value where the
+	user expects one on the stack. At the end of a block it is returned, so that the block
+	still ends."
+
+	builder
+		pushReceiver;
+		pushLiteral: function name;
+		pushLiteral: aString;
+		send: #unsupportedInstructionIn:because:.
+	linker noteStopIn: function.
+	anInstruction == anInstruction block instructions last ifTrue: [ ^ builder returnTop ].
+	(anInstruction hasResult and: [ plan isOnStack: anInstruction ]) ifFalse: [ builder popTop ]
+]
+
 { #category : 'emitting - memory' }
 L2PFunctionCompiler >> emitStore: anInstruction [
 
@@ -1026,6 +1069,8 @@ L2PFunctionCompiler >> emitSwitch: anInstruction [
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitTrunc: anInstruction [
 
+	(anInstruction type isBoolean or: [ self isPlainInteger: anInstruction type ]) ifFalse: [
+		^ self unsupported: 'trunc to ' , anInstruction type printString ].
 	self push: anInstruction operands first.
 	anInstruction type isBoolean
 		ifTrue: [
@@ -1034,11 +1079,7 @@ L2PFunctionCompiler >> emitTrunc: anInstruction [
 				send: #bitAnd:;
 				pushLiteral: 1;
 				send: #= ]
-		ifFalse: [
-			(self isPlainInteger: anInstruction type) ifFalse: [
-				builder popTop.
-				^ self unsupported: 'trunc to ' , anInstruction type printString ].
-			self wrapTo: anInstruction type ].
+		ifFalse: [ self wrapTo: anInstruction type ].
 	self storeResultOf: anInstruction
 ]
 
@@ -1218,6 +1259,7 @@ L2PFunctionCompiler >> initialize [
 	temps := IdentityDictionary new.
 	pendingAheadJumps := IdentityDictionary new.
 	backJumpCounts := IdentityDictionary new.
+	brokenStop := false.
 	order := IdentityDictionary new.
 	plan := L2PStackPlan new.
 	overflowTemps := #(  )
@@ -1644,7 +1686,10 @@ L2PFunctionCompiler >> unsignedWithOverflow: anInstruction send: aSelector [
 
 { #category : 'reporting' }
 L2PFunctionCompiler >> unsupported: aString [
+	"Something that is not translated. Sent from an emitter, it is that instruction's refusal:
+	see emit:."
 
+	refusal := aString.
 	linker noteUnsupported: aString in: function name
 ]
 

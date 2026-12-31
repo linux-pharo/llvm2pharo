@@ -9,18 +9,59 @@ Class {
 }
 
 { #category : 'tests' }
-L2PModuleCompilerTest >> testAFunctionThatCannotBeTranslatedCanBeLeftAsAStub [
+L2PModuleCompilerTest >> testAFunctionStopsAtTheInstructionThatCannotBeTranslated [
+
+	| compiler machine stopsWith |
+	compiler := L2PModuleCompiler new.
+	compiler stubUnsupported: true.
+	machine := (compiler compile: (L2PBitcodeReader readFile: (L2PFixtures bitcodeNamed: 'partly'))) new.
+	stopsWith := [ :text :block |
+	             self
+		             should: block
+		             raise: Error
+		             withExceptionDo: [ :error | self assert: (error messageText includesSubstring: text) ] ].
+	self
+		assert: (compiler partlyTranslatedFunctions collect: [ :each | each name ]) asSet
+		equals: #( 'twice_or_half' 'is_negative' 'seven_or_sign' 'sum_then_jump' 'count_down' ) asSet.
+	self
+		assert: (compiler reasonsFor: (compiler partlyTranslatedFunctions detect: [ :each | each name = 'twice_or_half' ]))
+		equals: #( 'a load of double' 'the instruction fdiv' 'the instruction fptosi' 'the instruction sitofp' ).
+	"The paths without such an instruction work, also once the JIT has compiled the methods,
+	which it does with the stops in them."
+	20 timesRepeat: [
+		self assert: (machine call: 'twice_or_half' withArguments: #( 21 0 )) equals: 42.
+		self assert: (machine call: 'seven_or_sign' withArguments: #( 64 1 )) equals: 7.
+		self assert: (machine call: 'sum_then_jump' withArguments: #( 10 0 )) equals: 385.
+		self assert: (machine call: 'count_down' withArguments: #( 5 1 )) equals: 15 ].
+	"The others stop at the first one they get to: an instruction on its own, one that is the
+	argument of a call, and two that end a block, the second inside a loop."
+	stopsWith
+		value: 'twice_or_half got to what was not translated: the instruction sitofp'
+		value: [ machine call: 'twice_or_half' withArguments: #( 21 1 ) ].
+	stopsWith
+		value: 'seven_or_sign got to what was not translated: a load of'
+		value: [ machine call: 'seven_or_sign' withArguments: #( 64 0 ) ].
+	stopsWith
+		value: 'sum_then_jump got to what was not translated: the instruction indirectbr'
+		value: [ machine call: 'sum_then_jump' withArguments: #( 2 0 ) ].
+	stopsWith
+		value: 'count_down got to what was not translated: the instruction indirectbr'
+		value: [ machine call: 'count_down' withArguments: #( 5 0 ) ]
+]
+
+{ #category : 'tests' }
+L2PModuleCompilerTest >> testAFunctionThatCannotBeTranslatedAsAWholeIsLeftAsAStub [
 
 	| compiler machine |
 	compiler := L2PModuleCompiler new.
 	compiler stubUnsupported: true.
-	machine := (compiler compile: (L2PBitcodeReader readFile: (L2PFixtures bitcodeNamed: 'outside-scope'))) new.
-	self assert: (compiler stubbedFunctions collect: [ :each | each name ]) asSet equals: #( 'scale' 'halve_twice' ) asSet.
-	self assert: compiler unsupportedEntries isNotEmpty.
+	machine := (compiler compile: (L2PBitcodeReader readFile: (L2PFixtures bitcodeNamed: 'partly'))) new.
+	self assert: (compiler stubbedFunctions collect: [ :each | each name ]) asArray equals: #( 'crowd' ).
+	self assert: ((compiler reasonsFor: compiler stubbedFunctions first) first beginsWith: 'a function with more than').
 	self
-		should: [ machine call: 'scale' withArguments: #( 1 2 ) ]
+		should: [ machine call: 'crowd' withArguments: #(  ) ]
 		raise: Error
-		withExceptionDo: [ :error | self assert: (error messageText includesSubstring: 'scale was not translated') ]
+		withExceptionDo: [ :error | self assert: (error messageText includesSubstring: 'crowd was not translated: a function with more than') ]
 ]
 
 { #category : 'tests' }
@@ -34,6 +75,22 @@ L2PModuleCompilerTest >> testCodeOutsideTheScopeIsReportedByNameAndPlace [
 			self assert: (error counts inject: 0 into: [ :sum :each | sum + each value ]) equals: error entries size.
 			self assert: (error counts detect: [ :each | each key = 'the instruction fdiv' ]) value equals: 2.
 			self assert: (error messageText includesSubstring: 'halve_twice') ]
+]
+
+{ #category : 'tests' }
+L2PModuleCompilerTest >> testCodeOutsideTheScopeStopsWhenItIsReached [
+
+	| compiler machine |
+	compiler := L2PModuleCompiler new.
+	compiler stubUnsupported: true.
+	machine := (compiler compile: (L2PBitcodeReader readFile: (L2PFixtures bitcodeNamed: 'outside-scope'))) new.
+	self assert: compiler stubbedFunctions isEmpty.
+	self assert: (compiler partlyTranslatedFunctions collect: [ :each | each name ]) asSet equals: #( 'scale' 'halve_twice' ) asSet.
+	self assert: compiler unsupportedEntries isNotEmpty.
+	self
+		should: [ machine call: 'scale' withArguments: #( 1 2 ) ]
+		raise: Error
+		withExceptionDo: [ :error | self assert: (error messageText includesSubstring: 'scale got to what was not translated: ') ]
 ]
 
 { #category : 'tests' }

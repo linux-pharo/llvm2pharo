@@ -1,7 +1,7 @@
 "
 I am an LLVM type, reduced to what the translator needs: my kind, my width in bits when I am an integer, and my size and alignment in bytes as the module's data layout defines them.
 
-kind is one of #void #integer #pointer #struct #array #function #label #metadata #other.
+kind is one of #void #integer #pointer #struct #array #function #label #metadata, the name of a floating-point type (#half #float #double #x86_fp80 #fp128 #ppc_fp128), or #other. Nothing is computed with the floating-point types and with #other; they are named so that what is refused can be said, and sized so that variables of them have their place.
 "
 Class {
 	#name : 'L2PType',

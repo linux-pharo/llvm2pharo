@@ -31,7 +31,11 @@ Class {
 		'firstDataAddress',
 		'firstFunctionNumber',
 		'dataLimit',
-		'dataAlignment'
+		'dataAlignment',
+		'partlyTranslatedFunctions',
+		'reasons',
+		'currentNotes',
+		'currentStops'
 	],
 	#category : 'LLVM2Pharo-Compiler',
 	#package : 'LLVM2Pharo-Compiler'
@@ -102,6 +106,7 @@ L2PModuleCompiler >> compile: aModule [
 	self assignFunctionNumbers.
 	self layOutGlobals.
 	methods := module definedFunctions collect: [ :each | each -> (self methodFor: each) ].
+	currentNotes := nil.
 	machineClass := machineSuperclass newAnonymousSubclass.
 	machineClass
 		initialMemory: self buildMemory;
@@ -164,7 +169,9 @@ L2PModuleCompiler >> firstFunctionNumber: anInteger [
 L2PModuleCompiler >> forgetUnsupportedOf: aFunction [
 	"The function is about to be compiled again in another way; drop what the first try noted."
 
-	unsupported := unsupported reject: [ :each | each value = aFunction name ]
+	unsupported := unsupported reject: [ :each | each value = aFunction name ].
+	currentNotes := OrderedCollection new.
+	currentStops := 0
 ]
 
 { #category : 'linking' }
@@ -219,6 +226,8 @@ L2PModuleCompiler >> initialize [
 	machineSuperclass := L2PMachine.
 	stubUnsupported := false.
 	stubbedFunctions := OrderedCollection new.
+	partlyTranslatedFunctions := OrderedCollection new.
+	reasons := IdentityDictionary new.
 	selectorBases := Set new
 ]
 
@@ -324,14 +333,20 @@ L2PModuleCompiler >> memorySize: anInteger [
 
 { #category : 'compiling' }
 L2PModuleCompiler >> methodFor: aFunction [
-	"The method of a function; or, when it uses something unsupported and stubs were asked
-	for, a method that says so when it is called."
+	"The method of a function. When it uses something unsupported and stubs were asked for:
+	the method that stops where it gets to such an instruction, if every one of them has a
+	stop in its place; otherwise a method that says so when the function is called."
 
-	| before method |
-	before := unsupported size.
+	| method |
+	currentNotes := OrderedCollection new.
+	currentStops := 0.
 	method := L2PFunctionCompiler new compile: aFunction for: self.
-	(unsupported size = before and: [ method notNil ]) ifTrue: [ ^ method ].
+	(currentNotes isEmpty and: [ method notNil ]) ifTrue: [ ^ method ].
 	stubUnsupported ifFalse: [ ^ method ].
+	reasons at: aFunction put: currentNotes asSet asSortedCollection asArray.
+	(method notNil and: [ currentStops = currentNotes size ]) ifTrue: [
+		partlyTranslatedFunctions add: aFunction.
+		^ method ].
 	stubbedFunctions add: aFunction.
 	^ (OCIRBuilder buildIR: [ :builder |
 		   builder numArgs: (self argumentCountOf: aFunction).
@@ -339,7 +354,7 @@ L2PModuleCompiler >> methodFor: aFunction [
 		   builder
 			   pushReceiver;
 			   pushLiteral: aFunction name;
-			   pushLiteral: (', ' join: ((unsupported copyFrom: before + 1 to: unsupported size) collect: [ :each | each key ]) asSet asSortedCollection);
+			   pushLiteral: (', ' join: (reasons at: aFunction));
 			   send: #unsupportedFunction:because:;
 			   returnTop ]) compiledMethod
 ]
@@ -364,9 +379,34 @@ L2PModuleCompiler >> newSelectorFor: aFunction [
 ]
 
 { #category : 'reporting' }
+L2PModuleCompiler >> noteStopIn: aFunction [
+	"The function compiler put a stop in the place of the instruction it has just noted."
+
+	currentStops := currentStops + 1
+]
+
+{ #category : 'reporting' }
 L2PModuleCompiler >> noteUnsupported: what in: where [
 
-	unsupported add: what -> where
+	unsupported add: what -> where.
+	currentNotes ifNotNil: [ currentNotes add: what ]
+]
+
+{ #category : 'accessing' }
+L2PModuleCompiler >> partlyTranslatedFunctions [
+	"With stubUnsupported: true, the functions that hold instructions that could not be
+	translated and stop when they get to one. They work on every other path. reasonsFor:
+	names the instructions."
+
+	^ partlyTranslatedFunctions
+]
+
+{ #category : 'accessing' }
+L2PModuleCompiler >> reasonsFor: aFunction [
+	"What could not be translated in a function of partlyTranslatedFunctions or
+	stubbedFunctions, each thing once, in order."
+
+	^ reasons at: aFunction ifAbsent: [ #(  ) ]
 ]
 
 { #category : 'linking' }
@@ -423,9 +463,10 @@ L2PModuleCompiler >> signaturesByName [
 
 { #category : 'accessing' }
 L2PModuleCompiler >> stubUnsupported: aBoolean [
-	"When true, a function that cannot be translated gets a method that fails when called,
-	and everything else is installed; nothing is signalled. unsupportedEntries and
-	stubbedFunctions say what was left out."
+	"When true, nothing is signalled and every function gets a method. An instruction that
+	cannot be translated becomes a stop in its place (partlyTranslatedFunctions); a function
+	that cannot be translated as a whole gets a method that fails when called
+	(stubbedFunctions). unsupportedEntries and reasonsFor: say what was left out."
 
 	stubUnsupported := aBoolean
 ]

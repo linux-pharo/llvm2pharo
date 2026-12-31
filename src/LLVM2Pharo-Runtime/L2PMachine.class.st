@@ -271,3 +271,10 @@ L2PMachine >> unsupportedFunction: aFunctionName because: aString [
 
 	^ self error: aFunctionName , ' was not translated: ' , aString
 ]
+
+{ #category : 'calling' }
+L2PMachine >> unsupportedInstructionIn: aFunctionName because: aString [
+	"A function sends this where it holds an instruction that could not be translated."
+
+	^ self error: aFunctionName , ' got to what was not translated: ' , aString
+]

@@ -240,6 +240,11 @@ L2PBitcodeReader >> fill: anInstruction from: aRef [
 		anInstruction operands: { (self valueAt: (llvm operand: 0 of: aRef)) }
 			, ((1 to: anInstruction blocks size - 1) collect: [ :case | self valueAt: (self switchCaseValue: case of: aRef) ]).
 		^ self ].
+	"Not translated, but its targets are blocks of the function like any others."
+	opcode == #indirectbr ifTrue: [
+		anInstruction blocks: (self successorsOf: aRef).
+		anInstruction operands: { (self valueAt: (llvm operand: 0 of: aRef)) }.
+		^ self ].
 	opcode == #phi ifTrue: [
 		| count |
 		count := llvm countIncoming: aRef.
@@ -479,14 +484,15 @@ L2PBitcodeReader >> typeAt: aRef [
 		  | kind type |
 		  kind := llvm typeKind: aRef.
 		  type := L2PType
-			          kind: (#( #void nil nil nil nil nil nil #label #integer #function #struct #array #pointer nil #metadata )
+			          kind: (#( #void #half #float #double #x86_fp80 #fp128 #ppc_fp128 #label #integer #function #struct #array #pointer nil #metadata )
 					           at: kind + 1
 					           ifAbsent: [ nil ])
 			          bits: nil.
 		  type kind ifNil: [ type setKind: #other bits: nil ].
 		  type kind == #integer ifTrue: [ type setKind: #integer bits: (llvm intTypeWidth: aRef) ].
 		  type kind == #pointer ifTrue: [ type setKind: #pointer bits: module pointerBytes * 8 ].
-		  ((#( #integer #pointer #struct #array ) includes: type kind) and: [ (llvm typeIsSized: aRef) ~= 0 ])
+		  "Also a type nothing is computed with has a size: a variable of it still has its place."
+		  ((#( #void #label #function #metadata ) includes: type kind) not and: [ (llvm typeIsSized: aRef) ~= 0 ])
 			  ifTrue: [
 				  type
 					  byteSize: (llvm abiSizeOf: aRef in: dataLayout);

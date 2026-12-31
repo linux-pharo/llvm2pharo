@@ -8,8 +8,9 @@ translation and the writing took, and how large the file is.
   LLVM2PHARO_SUPERCLASS  the name of the class to put above the program (default L2PMachine)
   LLVM2PHARO_STRICT      when set, stop at the first thing that cannot be translated
 
-Without LLVM2PHARO_STRICT, functions that cannot be translated get a method that fails when
-called; they are listed."
+Without LLVM2PHARO_STRICT, an instruction that cannot be translated becomes a stop in its
+place, and a function that cannot be translated as a whole gets a method that fails when
+called; both kinds of function are listed, with what could not be translated."
 | out environment setting compiler machineClass translating writing size bitcode |
 out := Stdio stdout.
 environment := OSEnvironment current.
@@ -41,7 +42,10 @@ out
 	nextPutAll: 'translating '; nextPutAll: translating asMilliSeconds printString; nextPutAll: ' ms'; lf;
 	nextPutAll: 'writing     '; nextPutAll: writing asMilliSeconds printString; nextPutAll: ' ms'; lf;
 	nextPutAll: 'file        '; nextPutAll: size printString; nextPutAll: ' bytes'; lf.
-compiler stubbedFunctions do: [ :each | out nextPutAll: 'not translated: '; nextPutAll: each name; lf ].
+compiler partlyTranslatedFunctions do: [ :each |
+	out nextPutAll: 'stops at an instruction: '; nextPutAll: each name; nextPutAll: '  ('; nextPutAll: (', ' join: (compiler reasonsFor: each)); nextPutAll: ')'; lf ].
+compiler stubbedFunctions do: [ :each |
+	out nextPutAll: 'not translated: '; nextPutAll: each name; nextPutAll: '  ('; nextPutAll: (', ' join: (compiler reasonsFor: each)); nextPutAll: ')'; lf ].
 compiler hostHooks keysAndValuesDo: [ :selector :what | out nextPutAll: 'left to the host: '; nextPutAll: selector; nextPutAll: '  '; nextPutAll: (what copyReplaceAll: String lf with: ' '); lf ].
 out flush.
 Smalltalk exit: 0

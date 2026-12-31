@@ -22,7 +22,10 @@ compiler stubUnsupported: true.
 machineClass := compiler compile: (L2PBitcodeReader readFile: (environment at: 'LLVM2PHARO_BITCODE')).
 Smalltalk at: ((setting value: 'LLVM2PHARO_GLOBAL') ifNil: [ 'L2PProgram' ]) asSymbol put: machineClass.
 out nextPutAll: 'translated '; nextPutAll: machineClass methods size printString; nextPutAll: ' functions'; lf.
-compiler stubbedFunctions do: [ :each | out nextPutAll: 'not translated: '; nextPutAll: each name; lf ].
+compiler partlyTranslatedFunctions do: [ :each |
+	out nextPutAll: 'stops at an instruction: '; nextPutAll: each name; nextPutAll: '  ('; nextPutAll: (', ' join: (compiler reasonsFor: each)); nextPutAll: ')'; lf ].
+compiler stubbedFunctions do: [ :each |
+	out nextPutAll: 'not translated: '; nextPutAll: each name; nextPutAll: '  ('; nextPutAll: (', ' join: (compiler reasonsFor: each)); nextPutAll: ')'; lf ].
 compiler hostHooks keysAndValuesDo: [ :selector :what | out nextPutAll: 'left to the host: '; nextPutAll: selector; nextPutAll: '  '; nextPutAll: (what copyReplaceAll: String lf with: ' '); lf ].
 out flush.
 !
