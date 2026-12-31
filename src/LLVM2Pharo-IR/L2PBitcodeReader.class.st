@@ -93,8 +93,12 @@ L2PBitcodeReader >> constantAt: aRef [
 	typeRef := llvm typeOf: aRef.
 	type := self typeAt: typeRef.
 	kind = 18 ifTrue: [
-		type bits > 64 ifTrue: [ ^ self unsupported: 'an integer constant wider than 64 bits' type: type ].
-		^ L2PConstantInt new type: type; value: (llvm constIntZExtValue: aRef); yourself ].
+		^ L2PConstantInt new
+			  type: type;
+			  value: (type bits > 64
+					   ifTrue: [ self wideConstantAt: aRef type: type ]
+					   ifFalse: [ llvm constIntZExtValue: aRef ]);
+			  yourself ].
 	kind = 20 ifTrue: [ ^ L2PConstantInt new type: type; value: 0; yourself ].
 	(kind = 14 or: [ kind = 25 ]) ifTrue: [ ^ L2PUndef new type: type; yourself ].
 	kind = 15 ifTrue: [ ^ L2PConstantAggregate new type: type; yourself ].
@@ -488,4 +492,14 @@ L2PBitcodeReader >> valueKindName: aNumber [
 	^ #( 'an argument' 'a basic block' 'a memory use' 'a memory def' 'a memory phi' 'a function' 'a global alias' 'a global ifunc' 'a global variable' 'a block address' 'a constant expression' 'a constant array' 'a constant struct' 'a constant vector' 'undef' 'a zero aggregate' 'a constant data array' 'a constant data vector' 'a constant integer' 'a floating point constant' 'a null pointer' 'a token' 'metadata' 'inline assembly' 'an instruction' 'poison' 'a target type constant' 'a signed pointer' )
 		  at: aNumber + 1
 		  ifAbsent: [ 'of kind ' , aNumber printString ]
+]
+
+{ #category : 'constants' }
+L2PBitcodeReader >> wideConstantAt: aRef type: aType [
+	"The C API answers integer constants of at most 64 bits. A wider one is read from the
+	way LLVM prints it: the type, a space, the signed decimal number."
+
+	| text |
+	text := self takeMessage: (llvm printValueToString: aRef).
+	^ (text copyAfterLast: Character space) asInteger bitAnd: aType mask
 ]

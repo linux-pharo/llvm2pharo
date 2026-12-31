@@ -10,3 +10,4 @@ atomics   i32 i32      -> i32
 moves     i32 i32 i64  -> i64
 many_arguments  i32 i32 i32  -> i32
 sections  i32 i32      -> i32
+rare      i64 i64      -> i64

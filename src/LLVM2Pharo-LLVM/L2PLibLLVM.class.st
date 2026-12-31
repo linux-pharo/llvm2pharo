@@ -457,6 +457,14 @@ L2PLibLLVM >> pointerSize: aTargetData [
 	^ self ffiCall: #( uint LLVMPointerSize ( ulong aTargetData ) )
 ]
 
+{ #category : 'values' }
+L2PLibLLVM >> printValueToString: aValue [
+	"The answer is a C string owned by the caller; see disposeMessage:. Only for constants:
+	printing a value that belongs to no module (inline assembly) crashes the library."
+
+	^ self ffiCall: #( ulong LLVMPrintValueToString ( ulong aValue ) )
+]
+
 { #category : 'types' }
 L2PLibLLVM >> returnType: aFunctionType [
 

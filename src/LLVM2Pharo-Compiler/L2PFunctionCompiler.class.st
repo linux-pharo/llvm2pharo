@@ -20,13 +20,16 @@ Class {
 		'function',
 		'builder',
 		'temps',
-		'labelCount',
 		'pendingAheadJumps',
 		'backJumpCounts',
 		'usesStack',
 		'overflowTemps',
 		'layout',
 		'order'
+	],
+	#classVars : [
+		'EmitSelectors',
+		'SlotNames'
 	],
 	#category : 'LLVM2Pharo-Compiler',
 	#package : 'LLVM2Pharo-Compiler'
@@ -127,9 +130,13 @@ L2PFunctionCompiler >> declareTemps [
 
 { #category : 'emitting' }
 L2PFunctionCompiler >> emit: anInstruction [
+	"The method for an opcode is emit<Opcode>:. Its selector is looked up once per opcode:
+	making a Symbol for every instruction was a third of the time of translating a kernel."
 
 	| selector |
-	selector := ('emit' , anInstruction opcode capitalized , ':') asSymbol.
+	selector := (EmitSelectors ifNil: [ EmitSelectors := IdentityDictionary new ])
+		            at: anInstruction opcode
+		            ifAbsentPut: [ ('emit' , anInstruction opcode capitalized , ':') asSymbol ].
 	(self respondsTo: selector) ifFalse: [ ^ self unsupported: 'the instruction ' , anInstruction opcode ].
 	self perform: selector with: anInstruction
 ]
@@ -228,6 +235,19 @@ L2PFunctionCompiler >> emitAtomicrmw: anInstruction [
 			self pushSigned: value.
 			builder send: (operation == #max ifTrue: [ #max: ] ifFalse: [ #min: ]).
 			self wrapSignedTo: type ] ]
+]
+
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> emitBitReverse: anInstruction [
+	"The bits in the opposite order. Rare enough to leave to the machine."
+
+	builder pushReceiver.
+	self pushUnsigned: anInstruction operands first.
+	builder
+		pushLiteral: anInstruction type bits;
+		send: #reverseBitsOf:width:.
+	(self isWide: anInstruction type) ifTrue: [ self normalizeWide: anInstruction type ].
+	self storeResultOf: anInstruction
 ]
 
 { #category : 'emitting' }
@@ -516,7 +536,7 @@ L2PFunctionCompiler >> emitIntrinsic: anInstruction [
 		 anySatisfy: [ :prefix | name beginsWith: prefix ]) ifTrue: [ ^ self ].
 	"Intrinsics of the architecture the bitcode was compiled for: left to the host."
 	(name beginsWith: 'llvm.wasm.') ifTrue: [ ^ self emitHostCall: name for: anInstruction ].
-	#( 'llvm.va_start' #emitVariableArgumentsStart: 'llvm.va_copy' #emitVariableArgumentsCopy: 'llvm.ptrmask.' #emitPointerMask: 'llvm.ucmp.' #emitUnsignedThreeWayComparison: 'llvm.scmp.' #emitSignedThreeWayComparison: 'llvm.ctpop.' #emitPopulationCount: 'llvm.ctlz.' #emitCountLeadingZeros: 'llvm.cttz.' #emitCountTrailingZeros: 'llvm.uadd.sat.' #emitSaturatingAddition: 'llvm.sadd.with.overflow.' #emitSignedAdditionWithOverflow: 'llvm.smul.with.overflow.' #emitSignedMultiplicationWithOverflow: 'llvm.memmove.' #emitMemoryMove: 'llvm.smin.' #emitSignedMinimum: 'llvm.smax.' #emitSignedMaximum: 'llvm.umin.' #emitUnsignedMinimum: 'llvm.umax.' #emitUnsignedMaximum: 'llvm.abs.' #emitAbsolute: 'llvm.usub.sat.' #emitSaturatingSubtraction: 'llvm.ssub.with.overflow.' #emitSignedSubtractionWithOverflow: 'llvm.uadd.with.overflow.' #emitUnsignedAdditionWithOverflow: 'llvm.umul.with.overflow.' #emitUnsignedMultiplicationWithOverflow: 'llvm.memcpy.' #emitMemoryCopy: 'llvm.memset.' #emitMemoryFill: 'llvm.bswap.' #emitByteSwap: 'llvm.fshl.' #emitFunnelShiftLeft: )
+	#( 'llvm.va_start' #emitVariableArgumentsStart: 'llvm.va_copy' #emitVariableArgumentsCopy: 'llvm.ptrmask.' #emitPointerMask: 'llvm.ucmp.' #emitUnsignedThreeWayComparison: 'llvm.scmp.' #emitSignedThreeWayComparison: 'llvm.bitreverse.' #emitBitReverse: 'llvm.ctpop.' #emitPopulationCount: 'llvm.ctlz.' #emitCountLeadingZeros: 'llvm.cttz.' #emitCountTrailingZeros: 'llvm.uadd.sat.' #emitSaturatingAddition: 'llvm.sadd.with.overflow.' #emitSignedAdditionWithOverflow: 'llvm.smul.with.overflow.' #emitSignedMultiplicationWithOverflow: 'llvm.memmove.' #emitMemoryMove: 'llvm.smin.' #emitSignedMinimum: 'llvm.smax.' #emitSignedMaximum: 'llvm.umin.' #emitUnsignedMinimum: 'llvm.umax.' #emitUnsignedMaximum: 'llvm.abs.' #emitAbsolute: 'llvm.usub.sat.' #emitSaturatingSubtraction: 'llvm.ssub.with.overflow.' #emitSignedSubtractionWithOverflow: 'llvm.uadd.with.overflow.' #emitUnsignedAdditionWithOverflow: 'llvm.umul.with.overflow.' #emitUnsignedMultiplicationWithOverflow: 'llvm.memcpy.' #emitMemoryCopy: 'llvm.memset.' #emitMemoryFill: 'llvm.bswap.' #emitByteSwap: 'llvm.fshl.' #emitFunnelShiftLeft: )
 		pairsDo: [ :prefix :selector |
 			(name beginsWith: prefix) ifTrue: [
 				^ (anInstruction operands allSatisfy: [ :each |
@@ -1131,13 +1151,13 @@ L2PFunctionCompiler >> emitXor: anInstruction [
 
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitZext: anInstruction [
-	"An unsigned value already is its own zero extension."
+	"The unsigned value is its own zero extension."
 
 	| source |
 	source := anInstruction operands first.
 	source type isBoolean ifTrue: [ ^ self store: 1 or: 0 when: source into: anInstruction ].
 	(self isPlainInteger: source type) ifFalse: [ ^ self unsupported: 'zext from ' , source type printString ].
-	self push: source.
+	self pushUnsigned: source.
 	self storeResultOf: anInstruction
 ]
 
@@ -1156,15 +1176,16 @@ L2PFunctionCompiler >> initialize [
 	pendingAheadJumps := IdentityDictionary new.
 	backJumpCounts := IdentityDictionary new.
 	order := IdentityDictionary new.
-	overflowTemps := #(  ).
-	labelCount := 0
+	overflowTemps := #(  )
 ]
 
 { #category : 'testing' }
 L2PFunctionCompiler >> isPlainInteger: aType [
-	"An integer this compiler computes with: not an i1 (kept as a Boolean), at most 64 bits."
+	"An integer this compiler computes with: not an i1 (kept as a Boolean), at most 128 bits.
+	(128-bit values only pass through arithmetic and arguments: the compiler's helpers for
+	64-bit division and multiplication use them. They cannot be loaded or stored.)"
 
-	^ aType isInteger and: [ aType isBoolean not and: [ aType bits <= 64 ] ]
+	^ aType isInteger and: [ aType isBoolean not and: [ aType bits <= 128 ] ]
 ]
 
 { #category : 'testing' }
@@ -1190,8 +1211,9 @@ L2PFunctionCompiler >> jumpFrom: aBlock to: aTarget [
 
 { #category : 'emitting - control' }
 L2PFunctionCompiler >> labelOf: aBlock [
+	"The builder keeps labels by identity; the block itself will do."
 
-	^ ('block' , aBlock index printString) asSymbol
+	^ aBlock
 ]
 
 { #category : 'emitting - helpers' }
@@ -1221,9 +1243,9 @@ L2PFunctionCompiler >> maxOverflowTemps [
 
 { #category : 'emitting - control' }
 L2PFunctionCompiler >> newLabel [
+	"A label inside the code of one instruction. The builder keeps labels by identity."
 
-	labelCount := labelCount + 1.
-	^ ('label' , labelCount printString) asSymbol
+	^ Object new
 ]
 
 { #category : 'emitting - helpers' }
@@ -1503,7 +1525,9 @@ L2PFunctionCompiler >> storeResultOf: anInstruction [
 { #category : 'compiling' }
 L2PFunctionCompiler >> tempNameOfSlot: anInteger [
 
-	^ ('t' , anInteger printString) asSymbol
+	^ (SlotNames ifNil: [ SlotNames := Dictionary new ])
+		  at: anInteger
+		  ifAbsentPut: [ ('t' , anInteger printString) asSymbol ]
 ]
 
 { #category : 'emitting - helpers' }

@@ -21,7 +21,8 @@ Class {
 		'initialMemory',
 		'functionSelectors',
 		'selectorsByName',
-		'signaturesByName'
+		'signaturesByName',
+		'requiredSelectors'
 	],
 	#category : 'LLVM2Pharo-Runtime',
 	#package : 'LLVM2Pharo-Runtime'
@@ -52,9 +53,31 @@ L2PMachine class >> initialMemory: aByteArray [
 ]
 
 { #category : 'accessing' }
+L2PMachine class >> requiredSelectors [
+	"What the program sends to self without defining it: the functions it only declares, and
+	the things only a host can do (assembler text, intrinsics of another machine). A class
+	above the program in the hierarchy has to implement them. selector -> what it stands for."
+
+	^ requiredSelectors ifNil: [ Dictionary new ]
+]
+
+{ #category : 'accessing' }
+L2PMachine class >> requiredSelectors: aDictionary [
+
+	requiredSelectors := aDictionary
+]
+
+{ #category : 'accessing' }
 L2PMachine class >> selectorOf: aFunctionName [
 
 	^ selectorsByName at: aFunctionName
+]
+
+{ #category : 'accessing' }
+L2PMachine class >> selectorsByName [
+	"The selector of each function, by the function's name in the source program."
+
+	^ selectorsByName
 ]
 
 { #category : 'accessing' }
@@ -68,6 +91,12 @@ L2PMachine class >> signatureOf: aFunctionName [
 	"The widths in bits of the parameters, then of the result; nil where it is not an integer."
 
 	^ signaturesByName at: aFunctionName
+]
+
+{ #category : 'accessing' }
+L2PMachine class >> signaturesByName [
+
+	^ signaturesByName
 ]
 
 { #category : 'accessing' }
@@ -142,6 +171,20 @@ L2PMachine >> populationCountOf: anInteger [
 		count := count + (rest bitAnd: 1).
 		rest := rest bitShift: -1 ].
 	^ count
+]
+
+{ #category : 'calling' }
+L2PMachine >> reverseBitsOf: anInteger width: aWidth [
+	"The lowest aWidth bits of a non-negative integer in the opposite order. Translated code
+	sends this for llvm.bitreverse."
+
+	| result rest |
+	result := 0.
+	rest := anInteger.
+	aWidth timesRepeat: [
+		result := (result bitShift: 1) + (rest bitAnd: 1).
+		rest := rest bitShift: -1 ].
+	^ result
 ]
 
 { #category : 'accessing' }

@@ -5,11 +5,8 @@ PHARO_VERSION=15.0
 PHARO_BUILD=394
 PHARO_SHA=4c4afc94b6
 
-# The Pharo VM that scripts/get-vm.sh downloads, per machine type. These are the
-# newest builds published for each; any VM that runs the image above will do.
-# (For aarch64 the newest published VM is older than the image asks for; see the
-# README's note on Linux aarch64.)
-# x86_64: v12.0.8-beta+58 is newer, but with it the image fails to find libgit2's
-# symbols (Iceberg wants them when the image starts or ends), so the scripts stop.
-PHARO_VM_x86_64=PharoVM-10.3.2-b8793dd2-Linux-x86_64-bin.zip
-PHARO_VM_aarch64=PharoVM-10.2.1-d417aebd-Linux-aarch64-bin.zip
+# The Pharo VM that scripts/get-vm.sh downloads: a release of the project's own
+# branch of the VM (https://github.com/linux-pharo/pharo-vm), for Linux x86_64
+# and aarch64. Any VM that runs the image above will do; the VMs published by
+# Pharo for aarch64 are older than the image asks for (see the README).
+PHARO_VM_RELEASE=linux-pharo-20270101-884efbe

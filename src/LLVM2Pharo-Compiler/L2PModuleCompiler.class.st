@@ -24,7 +24,8 @@ Class {
 		'layoutRules',
 		'machineSuperclass',
 		'stubUnsupported',
-		'stubbedFunctions'
+		'stubbedFunctions',
+		'selectorBases'
 	],
 	#category : 'LLVM2Pharo-Compiler',
 	#package : 'LLVM2Pharo-Compiler'
@@ -98,6 +99,7 @@ L2PModuleCompiler >> compile: aModule [
 		functionSelectors: self functionTable;
 		selectorsByName: self selectorsByName;
 		signaturesByName: self signaturesByName.
+	machineClass requiredSelectors: self requiredSelectors.
 	stubUnsupported ifFalse: [ self signalUnsupported ].
 	methods do: [ :each |
 		| selector |
@@ -165,7 +167,8 @@ L2PModuleCompiler >> initialize [
 	layoutRules := #(  ).
 	machineSuperclass := L2PMachine.
 	stubUnsupported := false.
-	stubbedFunctions := OrderedCollection new
+	stubbedFunctions := OrderedCollection new.
+	selectorBases := Set new
 ]
 
 { #category : 'linking' }
@@ -284,7 +287,8 @@ L2PModuleCompiler >> newSelectorFor: aFunction [
 		         (character isAlphaNumeric or: [ character = $_ ])
 			         ifTrue: [ character ]
 			         ifFalse: [ $_ ] ]).
-	[ selectors values anySatisfy: [ :each | (each copyUpTo: $:) = base ] ] whileTrue: [ base := base , '_' ].
+	[ selectorBases includes: base ] whileTrue: [ base := base , '_' ].
+	selectorBases add: base.
 	selector := base.
 	(self argumentCountOf: aFunction) > 0 ifTrue: [
 		selector := selector , ':'.
@@ -296,6 +300,19 @@ L2PModuleCompiler >> newSelectorFor: aFunction [
 L2PModuleCompiler >> noteUnsupported: what in: where [
 
 	unsupported add: what -> where
+]
+
+{ #category : 'linking' }
+L2PModuleCompiler >> requiredSelectors [
+	"See L2PMachine class>>requiredSelectors."
+
+	| required |
+	required := Dictionary new.
+	module functions do: [ :each |
+		(each isDeclaration and: [ each isIntrinsic not ]) ifTrue: [
+			required at: (selectors at: each) put: 'the function ' , each name ] ].
+	required addAll: hostHooks.
+	^ required
 ]
 
 { #category : 'linking' }

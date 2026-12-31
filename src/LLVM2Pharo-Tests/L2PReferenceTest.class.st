@@ -127,6 +127,12 @@ L2PReferenceTest >> testMultiply64 [
 ]
 
 { #category : 'tests' }
+L2PReferenceTest >> testOneHundredTwentyEightBitsAndReversedBits [
+
+	self assertSameAsReference: 'rare' in: 'control'
+]
+
+{ #category : 'tests' }
 L2PReferenceTest >> testSectionBetweenBoundarySymbols [
 
 	self assertSameAsReference: 'sections' in: 'control'

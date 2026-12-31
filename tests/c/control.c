@@ -279,3 +279,19 @@ int sections(int key, int scale)
 		r += (e->key == (key & 3) ? scale : 1) * e->weight;
 	return r;
 }
+
+/* 128-bit values, as the kernel's helpers for 64-bit multiplication and division hold
+ * them, and bits in reverse order. Only additions and shifts by constants: wider
+ * operations would call a compiler runtime library that the reference does not have. */
+unsigned long long rare(unsigned long long a, unsigned long long b)
+{
+	unsigned __int128 x = ((unsigned __int128)a << 64) | b;
+	unsigned long long r;
+
+	x += ((unsigned __int128)b << 40) + a;
+	x = (x >> 17) ^ (x << 3);
+	r = (unsigned long long)x ^ (unsigned long long)(x >> 64);
+	if (x > ((unsigned __int128)1 << 90))
+		r += 0x1234;
+	return r + __builtin_bitreverse32((unsigned)a) + __builtin_bitreverse8((unsigned char)b);
+}
