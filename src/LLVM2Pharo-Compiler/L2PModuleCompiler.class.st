@@ -118,6 +118,13 @@ L2PModuleCompiler >> firstDataAddress [
 	^ 65536
 ]
 
+{ #category : 'reporting' }
+L2PModuleCompiler >> forgetUnsupportedOf: aFunction [
+	"The function is about to be compiled again in another way; drop what the first try noted."
+
+	unsupported := unsupported reject: [ :each | each value = aFunction name ]
+]
+
 { #category : 'linking' }
 L2PModuleCompiler >> functionTable [
 

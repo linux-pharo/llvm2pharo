@@ -9,7 +9,7 @@ Two things are particular to how the function compiler emits code:
 
 Arguments keep their own temporaries and are never shared.
 
-	slots := L2PTempAllocator new allocate: aFunction layout: aFunction reversePostorder.
+	slots := L2PTempAllocator new allocate: aFunction layout: blocks plan: aStackPlan.
 	slots slotOf: anInstruction.	""1, 2, 3, ...""
 	slots slotCount
 "
@@ -19,6 +19,7 @@ Class {
 	#instVars : [
 		'function',
 		'layout',
+		'plan',
 		'positions',
 		'liveIn',
 		'liveOut',
@@ -32,9 +33,20 @@ Class {
 }
 
 { #category : 'allocating' }
-L2PTempAllocator >> allocate: aFunction layout: aCollectionOfBlocks [
-	"The layout is the order in which the blocks will be emitted. Positions follow it."
+L2PTempAllocator >> addValuesReadBy: anInstruction to: aCollection [
 
+	anInstruction valuesRead do: [ :each |
+		(self needsSlot: each)
+			ifTrue: [ aCollection add: each ]
+			ifFalse: [ (plan isOnStack: each) ifTrue: [ self addValuesReadBy: each to: aCollection ] ] ]
+]
+
+{ #category : 'allocating' }
+L2PTempAllocator >> allocate: aFunction layout: aCollectionOfBlocks plan: aStackPlan [
+	"The layout is the order in which the blocks will be emitted. Positions follow it.
+	Values that the plan keeps on the expression stack get no slot."
+
+	plan := aStackPlan.
 	function := aFunction.
 	layout := aCollectionOfBlocks.
 	self numberInstructions.
@@ -150,9 +162,10 @@ L2PTempAllocator >> initialize [
 
 { #category : 'testing' }
 L2PTempAllocator >> needsSlot: aValue [
-	"Only instruction results are given slots here; arguments have their own."
+	"Only instruction results are given slots here; arguments have their own. A result that
+	stays on the expression stack needs none."
 
-	^ aValue isInstruction
+	^ aValue isInstruction and: [ (plan isOnStack: aValue) not ]
 ]
 
 { #category : 'allocating' }
@@ -190,5 +203,12 @@ L2PTempAllocator >> storesBeforeItReads: anInstruction [
 { #category : 'allocating' }
 L2PTempAllocator >> valuesReadBy: anInstruction [
 
-	^ anInstruction valuesRead select: [ :each | self needsSlot: each ]
+	"A value kept on the stack is computed where it is used, so what it reads is read there:
+	by its user. At its own place it reads nothing."
+
+	| read |
+	(plan isOnStack: anInstruction) ifTrue: [ ^ #(  ) ].
+	read := OrderedCollection new.
+	self addValuesReadBy: anInstruction to: read.
+	^ read
 ]

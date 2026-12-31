@@ -2,6 +2,7 @@
 I turn one L2PFunction into a CompiledMethod (Sista V1 bytecode), using OCIRBuilder.
 
 How a function maps to a method:
+- A value used once, in its own block, is computed where it is used and never leaves the expression stack (L2PStackPlan). A comparison used by a branch is such a value, so it sits right before the jump.
 - Every argument is a method temporary. Instruction results share the other temporaries: L2PTempAllocator gives each result a slot for as long as it is alive.
 - An integer of up to 60 bits is kept unsigned, between 0 and 2^N - 1, and is always a SmallInteger. Arithmetic wraps with bitAnd:, and signed operations first move the value into signed range. A wider integer (i64) is kept signed, between -2^63 and 2^63 - 1: small negative numbers stay SmallIntegers, and unsigned operations first move a negative value into unsigned range. An i1 is a Boolean.
 - A pointer is an integer: an offset into the machine's memory (a ByteArray, instance variable 1). load and store are the ByteArray's uintNAtOffset: primitives.
@@ -25,15 +26,31 @@ Class {
 		'usesStack',
 		'overflowTemps',
 		'layout',
-		'order'
+		'order',
+		'plan',
+		'withoutStackPlan'
 	],
 	#classVars : [
 		'EmitSelectors',
+		'KeepExpressionsOnStack',
 		'SlotNames'
 	],
 	#category : 'LLVM2Pharo-Compiler',
 	#package : 'LLVM2Pharo-Compiler'
 }
+
+{ #category : 'settings' }
+L2PFunctionCompiler class >> keepExpressionsOnStack [
+	"Whether values used once are computed where they are used (see L2PStackPlan)."
+
+	^ KeepExpressionsOnStack ifNil: [ true ]
+]
+
+{ #category : 'settings' }
+L2PFunctionCompiler class >> keepExpressionsOnStack: aBoolean [
+
+	KeepExpressionsOnStack := aBoolean
+]
 
 { #category : 'emitting - helpers' }
 L2PFunctionCompiler >> binary: anInstruction send: aSelector wrap: aWrapSelector [
@@ -57,11 +74,28 @@ L2PFunctionCompiler >> canAccess: aType [
 
 { #category : 'compiling' }
 L2PFunctionCompiler >> compile: aFunction for: aModuleCompiler [
+	"When keeping expressions on the stack makes a method the bytecode builder refuses (the
+	frame has 56 slots for temporaries and stack together), compile again without."
+
+	| method |
+	method := self compileOnce: aFunction for: aModuleCompiler.
+	(method isNil and: [ plan onStackCount > 0 and: [ withoutStackPlan ~~ true ] ]) ifFalse: [ ^ method ].
+	aModuleCompiler forgetUnsupportedOf: aFunction.
+	^ self class new
+		  withoutStackPlan;
+		  compileOnce: aFunction for: aModuleCompiler
+]
+
+{ #category : 'compiling' }
+L2PFunctionCompiler >> compileOnce: aFunction for: aModuleCompiler [
 
 	function := aFunction.
 	linker := aModuleCompiler.
 	layout := function reversePostorder.
 	layout doWithIndex: [ :each :index | order at: each put: index ].
+	plan := L2PStackPlan new.
+	(withoutStackPlan == true or: [ self class keepExpressionsOnStack not ]) ifFalse: [
+		plan analyze: function layout: layout for: self ].
 	builder := OCIRBuilder new.
 	builder numArgs: (linker argumentCountOf: function).
 	self declareTemps ifFalse: [ ^ nil ].
@@ -112,7 +146,7 @@ L2PFunctionCompiler >> declareTemps [
 	usesStack := function instructions anySatisfy: [ :each | each opcode == #alloca ].
 	usesStack ifTrue: [ builder addTemp: self savedStackPointerTemp ].
 	allocator := L2PTempAllocator new.
-	allocator allocate: function layout: layout.
+	allocator allocate: function layout: layout plan: plan.
 	direct := self maxDirectTemps - (linker argumentCountOf: function) - (usesStack ifTrue: [ 1 ] ifFalse: [ 0 ]).
 	allocator slotCount > direct ifTrue: [ direct := direct - 1 ].
 	allocator slotCount - direct > self maxOverflowTemps ifTrue: [
@@ -124,7 +158,8 @@ L2PFunctionCompiler >> declareTemps [
 		builder createTempVectorNamed: self overflowVectorTemp withVars: overflowTemps asArray ].
 	layout do: [ :block |
 		block instructions do: [ :each |
-			each hasResult ifTrue: [ temps at: each put: (self tempNameOfSlot: (allocator slotOf: each)) ] ] ].
+			(each hasResult and: [ (plan isOnStack: each) not ]) ifTrue: [
+				temps at: each put: (self tempNameOfSlot: (allocator slotOf: each)) ] ] ].
 	^ true
 ]
 
@@ -257,7 +292,8 @@ L2PFunctionCompiler >> emitBlock: aBlock [
 		builder jumpAheadTarget: (self labelOf: aBlock) ].
 	(backJumpCounts at: aBlock ifAbsent: [ 0 ]) timesRepeat: [
 		builder jumpBackTarget: (self labelOf: aBlock) ].
-	aBlock instructions do: [ :each | self emit: each ]
+	"A value kept on the stack is emitted where it is used (see push:)."
+	aBlock instructions do: [ :each | (plan isOnStack: each) ifFalse: [ self emit: each ] ]
 ]
 
 { #category : 'emitting - control' }
@@ -662,14 +698,12 @@ L2PFunctionCompiler >> emitMul: anInstruction [
 	wrapped. When both factors are below 2^30 it cannot; otherwise one factor is split into
 	16-bit halves, and every partial product stays small."
 
-	| type first second small split end |
+	| type first second split end |
 	type := anInstruction type.
 	first := anInstruction operands first.
 	second := anInstruction operands second.
-	small := [ :value | value isConstantInteger and: [ value value < (1 bitShift: 28) ] ].
-	((self isPlainInteger: type) and: [
-		 type bits > 30 and: [ (self isWide: type) not and: [ (small value: first) not and: [ (small value: second) not ] ] ] ])
-		ifFalse: [ ^ self binary: anInstruction send: #* wrap: #wrapGrownTo: ].
+	(self splitsMultiplication: anInstruction) ifFalse: [
+		^ self binary: anInstruction send: #* wrap: #wrapGrownTo: ].
 	split := self newLabel.
 	end := self newLabel.
 	self push: first.
@@ -725,15 +759,6 @@ L2PFunctionCompiler >> emitPhi: anInstruction [
 ]
 
 { #category : 'emitting - intrinsics' }
-L2PFunctionCompiler >> emitReturnAddress: anInstruction [
-	"__builtin_return_address, the kernel's _RET_IP_: where the caller will continue. Code has
-	no addresses here. The kernel only records or prints the value, and gets zero."
-
-	builder pushLiteral: 0.
-	self storeResultOf: anInstruction
-]
-
-{ #category : 'emitting - intrinsics' }
 L2PFunctionCompiler >> emitPointerMask: anInstruction [
 	"Clear bits of an address; clang uses it to align the va_list pointer."
 
@@ -776,6 +801,15 @@ L2PFunctionCompiler >> emitRet: anInstruction [
 		ifEmpty: [ builder pushReceiver ]
 		ifNotEmpty: [ :operands | self push: operands first ].
 	builder returnTop
+]
+
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> emitReturnAddress: anInstruction [
+	"__builtin_return_address, the kernel's _RET_IP_: where the caller will continue. Code has
+	no addresses here. The kernel only records or prints the value, and gets zero."
+
+	builder pushLiteral: 0.
+	self storeResultOf: anInstruction
 ]
 
 { #category : 'emitting - intrinsics' }
@@ -1185,6 +1219,7 @@ L2PFunctionCompiler >> initialize [
 	pendingAheadJumps := IdentityDictionary new.
 	backJumpCounts := IdentityDictionary new.
 	order := IdentityDictionary new.
+	plan := L2PStackPlan new.
 	overflowTemps := #(  )
 ]
 
@@ -1321,6 +1356,7 @@ L2PFunctionCompiler >> push: aValue [
 	"Push the value in the form its type is kept in: unsigned up to 60 bits, signed above."
 
 	(temps includesKey: aValue) ifTrue: [ ^ self pushTempOf: aValue ].
+	(plan isOnStack: aValue) ifTrue: [ ^ self emit: aValue ].
 	aValue isConstantInteger ifTrue: [
 		aValue type isBoolean ifTrue: [ ^ builder pushLiteral: aValue value = 1 ].
 		^ builder pushLiteral: ((self isWide: aValue type)
@@ -1424,6 +1460,24 @@ L2PFunctionCompiler >> pushUnsigned: aValue [
 		jumpAheadTarget: done
 ]
 
+{ #category : 'testing' }
+L2PFunctionCompiler >> pushesOnce: aValue into: aUser [
+	"Whether the code emitted for aUser pushes this operand exactly once. Only then may the
+	operand be computed in place, on the stack (L2PStackPlan). When in doubt, no."
+
+	| opcode |
+	opcode := aUser opcode.
+	(#( #add #sub #and #or #xor #shl #lshr #ashr #icmp #zext #sext #trunc #getelementptr #ptrtoint #inttoptr #select #br #ret #freeze ) includes: opcode)
+		ifTrue: [ ^ true ].
+	opcode == #mul ifTrue: [ ^ (self splitsMultiplication: aUser) not ].
+	opcode == #store ifTrue: [ ^ aUser accessType isBoolean not and: [ (self selectorToRead: aUser accessType) notNil ] ].
+	opcode == #load ifTrue: [ ^ (self isWide: aUser accessType) not ].
+	opcode == #call ifTrue: [
+		^ aUser fixedArgumentCount isNil and: [
+			  aUser callee isInlineAssembly not and: [ aUser callee isFunction not or: [ aUser callee isIntrinsic not ] ] ] ].
+	^ false
+]
+
 { #category : 'compiling' }
 L2PFunctionCompiler >> savedStackPointerTemp [
 
@@ -1481,6 +1535,19 @@ L2PFunctionCompiler >> signedWithOverflow: anInstruction send: aSelector [
 	self storeResultOf: anInstruction
 ]
 
+{ #category : 'testing' }
+L2PFunctionCompiler >> splitsMultiplication: anInstruction [
+	"Whether this multiplication takes the path that splits a factor into halves (see emitMul:)."
+
+	| type small |
+	type := anInstruction type.
+	small := [ :value | value isConstantInteger and: [ value value < (1 bitShift: 28) ] ].
+	^ (self isPlainInteger: type) and: [
+		  type bits > 30 and: [
+			  (self isWide: type) not and: [
+				  (small value: anInstruction operands first) not and: [ (small value: anInstruction operands second) not ] ] ] ]
+]
+
 { #category : 'emitting - helpers' }
 L2PFunctionCompiler >> store: trueValue or: falseValue when: aBoolean into: anInstruction [
 	"Turn an i1 into an integer."
@@ -1526,7 +1593,10 @@ L2PFunctionCompiler >> storeOf: aType at: aPointer value: aBlock [
 
 { #category : 'emitting - helpers' }
 L2PFunctionCompiler >> storeResultOf: anInstruction [
+	"The result of an instruction is on the stack: put it where it lives. For a value kept on
+	the stack, that is where it is."
 
+	(plan isOnStack: anInstruction) ifTrue: [ ^ self ].
 	self storeKeepingResultOf: anInstruction.
 	builder popTop
 ]
@@ -1583,6 +1653,12 @@ L2PFunctionCompiler >> variableArgumentsTemp [
 	"The extra argument of a variadic function: the address of its undeclared arguments."
 
 	^ #variableArguments
+]
+
+{ #category : 'compiling' }
+L2PFunctionCompiler >> withoutStackPlan [
+
+	withoutStackPlan := true
 ]
 
 { #category : 'emitting - helpers' }
