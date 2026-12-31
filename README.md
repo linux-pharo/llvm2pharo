@@ -52,7 +52,9 @@ as it happens, including what does not work yet and what was tried and dropped.
   of how often the kernel uses them, once it can be compiled to bitcode.
 - Speed. It is 10 to 100 times slower than the WebAssembly reference on the
   test functions (`scripts/measure.sh`); 64-bit arithmetic is the slowest
-  part. See the [log](https://github.com/linux-pharo/linux-pharo/blob/main/docs/log.md).
+  part, and a negative `int` widened to 64 bits is enough to reach it. Where
+  the time goes and what is planned:
+  [performance](https://github.com/linux-pharo/linux-pharo/blob/main/docs/design/performance.md).
 - Linking several modules, and laying out a kernel image.
 - The file format that carries translated methods from the tool image to the
   image that runs them (see the decision
