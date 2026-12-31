@@ -1,0 +1,48 @@
+# Run all tests on every push and pull request, on x86_64 and on arm64.
+# Versions are fixed: the action by commit, LLVM by major version, and the Pharo VM
+# and image by the names in scripts/pharo-version.
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  LLVM_VERSION: 21
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install clang, wasm-ld and libLLVM
+        run: |
+          sudo install -d /etc/apt/keyrings
+          curl --fail --silent --show-error --location https://apt.llvm.org/llvm-snapshot.gpg.key |
+            sudo tee /etc/apt/keyrings/apt.llvm.org.asc > /dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-$LLVM_VERSION main" |
+            sudo tee /etc/apt/sources.list.d/llvm.list > /dev/null
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            "clang-$LLVM_VERSION" "lld-$LLVM_VERSION" "libllvm$LLVM_VERSION" unzip
+
+      - name: Get the Pharo VM and image
+        run: |
+          scripts/get-vm.sh
+          scripts/get-image.sh
+
+      - name: Test
+        run: |
+          export CLANG="clang-$LLVM_VERSION"
+          export LLVM2PHARO_LIBLLVM="libLLVM.so.$LLVM_VERSION.1"
+          node --version
+          scripts/test.sh

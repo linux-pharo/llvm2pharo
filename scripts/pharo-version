@@ -4,3 +4,8 @@
 PHARO_VERSION=15.0
 PHARO_BUILD=394
 PHARO_SHA=4c4afc94b6
+
+# The Pharo VM that scripts/get-vm.sh downloads, per machine type. These are the
+# newest builds published for each; any VM that runs the image above will do.
+PHARO_VM_x86_64=PharoVM-10.3.2-b8793dd2-Linux-x86_64-bin.zip
+PHARO_VM_aarch64=PharoVM-10.2.1-d417aebd-Linux-aarch64-bin.zip

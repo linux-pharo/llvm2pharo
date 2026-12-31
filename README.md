@@ -103,7 +103,7 @@ Developed on Linux aarch64 with clang 21 and libLLVM 21 and 22.
 ## Running
 
 ```sh
-export PHARO_VM=/path/to/pharo                # the VM launcher
+scripts/get-vm.sh                             # a Pharo VM, into build/vm (or set PHARO_VM to yours)
 scripts/get-image.sh                          # the pinned Pharo 15 image, into build/image
 
 scripts/test.sh                               # build the test inputs, run all tests
@@ -150,7 +150,7 @@ the VM cannot answer. With a newer VM the fallback is not installed.
 | `src/LLVM2Pharo-Tests` | SUnit tests |
 | `tests/c` | C sources the tests are built from, and which functions to compare |
 | `tests/reference` | The reference run: the WebAssembly build of a test program, driven by node |
-| `scripts` | One command per task: `get-image.sh`, `test.sh`, `listing.sh`, `census.sh` (count what bitcode files need), `compare.sh` (translate a program and compare it with a reference run), `measure.sh`, `breakdown.sh` (what single operations cost), `jit-code.sh` (the machine code the JIT wrote), and `normalize.sh` (rewrite `src/` the way Pharo writes Tonel) |
+| `scripts` | One command per task: `get-vm.sh`, `get-image.sh`, `test.sh`, `listing.sh`, `census.sh` (count what bitcode files need), `compare.sh` (translate a program and compare it with a reference run), `measure.sh`, `breakdown.sh` (what single operations cost), `jit-code.sh` (the machine code the JIT wrote), and `normalize.sh` (rewrite `src/` the way Pharo writes Tonel) |
 
 ## Documentation
 
