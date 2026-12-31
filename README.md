@@ -46,11 +46,12 @@ as it happens, including what does not work yet and what was tried and dropped.
   Every value has its own method temporary for now.
 - Speed. It is 10 to 100 times slower than the WebAssembly reference on the
   test functions (`scripts/measure.sh`); 64-bit arithmetic is the slowest
-  part. See `docs/log.md`.
+  part. See the [log](https://github.com/linux-pharo/linux-pharo/blob/main/docs/log.md).
 - Linking several modules, and laying out a kernel image.
 - The file format that carries translated methods from the tool image to the
-  image that runs them (see `docs/decisions/0003-two-images.md`). Methods
-  currently run in the image that translated them.
+  image that runs them (see the decision
+  [Two images](https://github.com/linux-pharo/linux-pharo/blob/main/docs/decisions/0003-two-images.md)). Methods currently run in
+  the image that translated them.
 
 ## Scope
 
@@ -65,7 +66,7 @@ The entry point takes bitcode and nothing else. It does not know which
 language or compiler wrote the file, so other languages work when what they
 emit happens to stay inside this scope.
 
-See `docs/decisions/0004-scope-is-what-linux-needs.md`.
+See the decision [The scope is what Linux needs](https://github.com/linux-pharo/linux-pharo/blob/main/docs/decisions/0004-scope-is-what-linux-needs.md).
 
 ## Requirements
 
@@ -128,8 +129,14 @@ the VM cannot answer. With a newer VM the fallback is not installed.
 | `tests/c` | C sources the tests are built from, and which functions to compare |
 | `tests/reference` | The reference run: the WebAssembly build of a test program, driven by node |
 | `scripts` | One command per task: `test.sh`, `listing.sh`, `measure.sh`, and `normalize.sh` (rewrite `src/` the way Pharo writes Tonel) |
-| `docs/decisions` | Why the project took the paths it took, with the options not taken |
-| `docs/log.md` | Dated notes on what was tried, including what failed |
+
+## Documentation
+
+The project's documentation lives in one place, the
+[linux-pharo](https://github.com/linux-pharo/linux-pharo) repository: the
+[decisions](https://github.com/linux-pharo/linux-pharo/blob/main/docs/decisions) (why LLVM IR and not WebAssembly, why this scope,
+why two images), the [log](https://github.com/linux-pharo/linux-pharo/blob/main/docs/log.md) of what was tried, including what
+failed, and the [measurements](https://github.com/linux-pharo/linux-pharo/blob/main/docs/measurements.md).
 
 ## License
 
