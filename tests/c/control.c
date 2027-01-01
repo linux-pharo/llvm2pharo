@@ -392,3 +392,35 @@ unsigned pointers(unsigned a, unsigned b)
 	middle = &cells[(a + b) % 8];
 	return r + (unsigned)untouched + (unsigned)(middle - cells);
 }
+
+/* memory cleared by the compiler's own memset: short lengths, which become stores, longer
+ * ones, one longer than any the machine copies at once, one known only when the function
+ * runs, and a byte that is not zero. What is around each range must keep its bytes. */
+static unsigned char ground[6000];
+
+#define CLEAR(offset, size) __builtin_memset(ground + (at & 63) + (offset), 0, size)
+
+unsigned clearings(unsigned seed, unsigned at)
+{
+	unsigned i, r = 0;
+
+	for (i = 0; i < sizeof(ground); i++)
+		ground[i] = (unsigned char)(seed + i * 7) | 1;
+	CLEAR(1, 1);
+	CLEAR(3, 3);
+	CLEAR(10, 7);
+	CLEAR(20, 8);
+	CLEAR(30, 12);
+	CLEAR(50, 15);
+	CLEAR(70, 32);
+	CLEAR(110, 33);
+	CLEAR(150, 64);
+	CLEAR(220, 200);
+	CLEAR(430, (at >> 6) & 255);
+	__builtin_memset(ground + 760, 0x5a, 40);
+	CLEAR(810, 4096);
+	CLEAR(4920, 900 + (seed & 63));
+	for (i = 0; i < sizeof(ground); i++)
+		r = r * 31 + ground[i];
+	return r;
+}

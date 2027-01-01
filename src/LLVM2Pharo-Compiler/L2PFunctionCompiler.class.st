@@ -705,10 +705,23 @@ L2PFunctionCompiler >> emitMemoryCopy: anInstruction [
 
 { #category : 'emitting - intrinsics' }
 L2PFunctionCompiler >> emitMemoryFill: anInstruction [
-	"memset(destination, byte, length). from:to:put: does nothing for an empty range."
+	"memset(destination, byte, length). Nearly every one clears a structure: a few stores do
+	that when the length is known and short, and the machine copies zeros over the rest.
+	Anything else is from:to:put:, which does nothing for an empty range."
 
-	| destination |
+	| destination byte length |
 	destination := anInstruction operands first.
+	byte := anInstruction operands second.
+	length := anInstruction operands third.
+	(byte isConstantInteger and: [ byte value = 0 ]) ifTrue: [
+		(length isConstantInteger and: [ (self storesToClear: length value) size <= self maxStoresToClear ]) ifTrue: [
+			^ self emitStoresClearing: length value at: destination ].
+		builder pushReceiver.
+		self push: destination.
+		self pushUnsigned: length.
+		^ builder
+			  send: #clearMemoryAt:size:;
+			  popTop ].
 	builder pushInstVar: 1.
 	self push: destination.
 	builder
@@ -1098,6 +1111,24 @@ L2PFunctionCompiler >> emitStoreOfBoolean: anInstruction [
 	builder jumpAheadTarget: end
 ]
 
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> emitStoresClearing: aSize at: aPointer [
+	"Write zeros with as few stores as the size allows, the widest first. An address does
+	not have to be aligned."
+
+	(self storesToClear: aSize) do: [ :store |
+		builder pushInstVar: 1.
+		self push: aPointer.
+		store key = 0 ifFalse: [
+			builder
+				pushLiteral: store key;
+				send: #+ ].
+		builder
+			pushLiteral: 0;
+			send: store value;
+			popTop ]
+]
+
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitSub: anInstruction [
 
@@ -1395,6 +1426,14 @@ L2PFunctionCompiler >> maxOverflowTemps [
 	"The bytecodes that reach into a temp vector have one byte for the index."
 
 	^ 256
+]
+
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> maxStoresToClear [
+	"64 bytes. One send to the machine and one copy take as long as ten stores, and a store
+	is nine bytes of a method that the JIT refuses when it grows too large."
+
+	^ 8
 ]
 
 { #category : 'emitting - control' }
@@ -1729,6 +1768,20 @@ L2PFunctionCompiler >> storeResultOf: anInstruction [
 	(plan isOnStack: anInstruction) ifTrue: [ ^ self ].
 	self storeKeepingResultOf: anInstruction.
 	builder popTop
+]
+
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> storesToClear: aSize [
+	"The stores that clear aSize bytes: offset -> selector."
+
+	| stores offset |
+	stores := OrderedCollection new.
+	offset := 0.
+	#( 8 #int64AtOffset:put: 4 #uint32AtOffset:put: 2 #uint16AtOffset:put: 1 #uint8AtOffset:put: ) pairsDo: [ :width :selector |
+		aSize - offset // width timesRepeat: [
+			stores add: offset -> selector.
+			offset := offset + width ] ].
+	^ stores
 ]
 
 { #category : 'compiling' }

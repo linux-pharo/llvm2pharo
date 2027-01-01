@@ -24,6 +24,9 @@ Class {
 		'functionTable',
 		'dataBase'
 	],
+	#classVars : [
+		'Zeros'
+	],
 	#classInstVars : [
 		'initialMemory',
 		'functionSelectors',
@@ -40,6 +43,12 @@ Class {
 	#category : 'LLVM2Pharo-Runtime',
 	#package : 'LLVM2Pharo-Runtime'
 }
+
+{ #category : 'initialization' }
+L2PMachine class >> initialize [
+
+	Zeros := ByteArray new: 4096
+]
 
 { #category : 'placing' }
 L2PMachine class >> canBePlaced [
@@ -308,6 +317,17 @@ L2PMachine >> call: aFunctionName withArguments: anArray [
 		          withArguments: (anArray withIndexCollect: [ :each :index |
 				           self class signed: each bits: (signature at: index ifAbsent: [ nil ]) ]).
 	^ self class unsigned: result bits: signature last
+]
+
+{ #category : 'calling' }
+L2PMachine >> clearMemoryAt: anAddress size: aSize [
+	"Write aSize zeros. Translated code sends this for llvm.memset. from:to:put: does the
+	same with a copy for every doubling of what is written, which for a short range costs
+	many times the one copy of zeros here."
+
+	aSize <= 4096
+		ifTrue: [ memory replaceFrom: anAddress + 1 to: anAddress + aSize with: Zeros startingAt: 1 ]
+		ifFalse: [ memory from: anAddress + 1 to: anAddress + aSize put: 0 ]
 ]
 
 { #category : 'accessing' }
