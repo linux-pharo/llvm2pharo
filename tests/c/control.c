@@ -424,3 +424,29 @@ unsigned clearings(unsigned seed, unsigned at)
 		r = r * 31 + ground[i];
 	return r;
 }
+
+/* minimum and maximum, signed and unsigned, on every width, with a constant and with a
+ * result that takes the place of an operand */
+#define LEAST(x, y) ((x) < (y) ? (x) : (y))
+#define MOST(x, y) ((x) > (y) ? (x) : (y))
+
+unsigned long long choices(unsigned long long a, unsigned long long b, unsigned c)
+{
+	int sa = (int)a, sb = (int)b;
+	unsigned ua = (unsigned)a, ub = (unsigned)b;
+	short ha = (short)(a >> 16), hb = (short)b;
+	unsigned char ca = (unsigned char)a, cb = (unsigned char)c;
+	long long wa = (long long)a, wb = (long long)b;
+	unsigned long long r;
+
+	r = (unsigned long long)LEAST(sa, sb) + (unsigned long long)MOST(sa, (int)c) * 3;
+	r ^= (unsigned long long)LEAST(ua, ub) * 5 + MOST(ub, c) * 7ull;
+	r += (unsigned long long)LEAST(ha, hb) + (unsigned long long)MOST(ha, hb) * 11;
+	r ^= (unsigned long long)LEAST(ca, cb) + (unsigned long long)MOST(ca, cb) * 13;
+	r += (unsigned long long)LEAST(wa, wb) ^ (unsigned long long)MOST(wa, wb) >> 1;
+	r ^= LEAST(a, b) + (MOST(a, b) >> 2);
+	r += (unsigned long long)MOST(sb, -5) + LEAST(ua, 1000u) + (unsigned long long)LEAST(wa, -7LL);
+	ua = MOST(ua, c);
+	ua = LEAST(ua, ub);
+	return r ^ ua;
+}

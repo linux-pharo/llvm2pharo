@@ -15,3 +15,4 @@ variable_arrays  i32 i32  -> i32
 funnels   i64 i64 i32  -> i64
 pointers  i32 i32      -> i32
 clearings  i32 i32    -> i32
+choices  i64 i64 i32  -> i64

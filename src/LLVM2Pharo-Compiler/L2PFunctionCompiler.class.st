@@ -77,6 +77,30 @@ L2PFunctionCompiler >> canAccess: aType [
 	^ aType isBoolean or: [ (self selectorToRead: aType) notNil ]
 ]
 
+{ #category : 'emitting - helpers' }
+L2PFunctionCompiler >> choose: anInstruction when: aSelector pushing: aPushSelector [
+	"The first operand when the comparison holds between the two, and the second otherwise: a
+	minimum or a maximum. A comparison and a jump take a fraction of the time of the messages
+	min: and max:, which the JIT does not know. aPushSelector says how the comparison reads the
+	operands; the result is one of them the way it is kept, so it never needs wrapping."
+
+	| otherwise end |
+	otherwise := self newLabel.
+	end := self newLabel.
+	anInstruction operands do: [ :each | self perform: aPushSelector with: each ].
+	builder
+		send: aSelector;
+		jumpAheadTo: otherwise if: false.
+	self push: anInstruction operands first.
+	self storeResultOf: anInstruction.
+	builder
+		jumpAheadTo: end;
+		jumpAheadTarget: otherwise.
+	self push: anInstruction operands second.
+	self storeResultOf: anInstruction.
+	builder jumpAheadTarget: end
+]
+
 { #category : 'compiling' }
 L2PFunctionCompiler >> compile: aFunction for: aModuleCompiler [
 	"When keeping expressions on the stack makes a method the bytecode builder refuses (the
@@ -993,13 +1017,13 @@ L2PFunctionCompiler >> emitSignedAdditionWithOverflow: anInstruction [
 { #category : 'emitting - intrinsics' }
 L2PFunctionCompiler >> emitSignedMaximum: anInstruction [
 
-	self signedBinary: anInstruction send: #max:
+	self choose: anInstruction when: #> pushing: #pushSigned:
 ]
 
 { #category : 'emitting - intrinsics' }
 L2PFunctionCompiler >> emitSignedMinimum: anInstruction [
 
-	self signedBinary: anInstruction send: #min:
+	self choose: anInstruction when: #< pushing: #pushSigned:
 ]
 
 { #category : 'emitting - intrinsics' }
@@ -1197,13 +1221,13 @@ L2PFunctionCompiler >> emitUnsignedAdditionWithOverflow: anInstruction [
 { #category : 'emitting - intrinsics' }
 L2PFunctionCompiler >> emitUnsignedMaximum: anInstruction [
 
-	self unsignedBinary: anInstruction send: #max:
+	self choose: anInstruction when: #> pushing: #pushUnsigned:
 ]
 
 { #category : 'emitting - intrinsics' }
 L2PFunctionCompiler >> emitUnsignedMinimum: anInstruction [
 
-	self unsignedBinary: anInstruction send: #min:
+	self choose: anInstruction when: #< pushing: #pushUnsigned:
 ]
 
 { #category : 'emitting - intrinsics' }
@@ -1795,7 +1819,7 @@ L2PFunctionCompiler >> tempNameOfSlot: anInteger [
 { #category : 'emitting - helpers' }
 L2PFunctionCompiler >> unsignedBinary: anInstruction send: aSelector [
 	"An operation whose result depends on reading the operands as unsigned, and stays within
-	the width: division, remainder, minimum, maximum."
+	the width: division, remainder."
 
 	(self isPlainInteger: anInstruction type) ifFalse: [
 		^ self unsupported: anInstruction opcode , ' on ' , anInstruction type printString ].
