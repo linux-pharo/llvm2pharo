@@ -157,7 +157,7 @@ unsigned long long bits(unsigned long long a, unsigned long long b, unsigned n)
 	return r + (seen_large ? 3 : 5) + (unsigned long long)((long long)a % ((long long)b | 1));
 }
 
-/* more values alive at once than a method has room for in its own temporaries */
+/* an array on the C stack that loops go over again and again */
 unsigned crowd(unsigned seed, unsigned rounds)
 {
 	unsigned v[48];
@@ -391,6 +391,30 @@ unsigned pointers(unsigned a, unsigned b)
 	ring->value += (int)(b & 3);
 	middle = &cells[(a + b) % 8];
 	return r + (unsigned)untouched + (unsigned)(middle - cells);
+}
+
+/* More values alive at once than a method has room for: it keeps the rest in an Array.
+ * Volatile, so that all are read before the first is written. */
+volatile unsigned beads[96];
+
+#define TEN(M, p) M(p##0) M(p##1) M(p##2) M(p##3) M(p##4) M(p##5) M(p##6) M(p##7) M(p##8) M(p##9)
+#define BEADS(M) TEN(M, 0) TEN(M, 1) TEN(M, 2) TEN(M, 3) M(40) M(41) M(42) M(43)
+#define TAKE_TWO(n) unsigned v##n = beads[1##n - 100], w##n = beads[1##n - 52];
+#define PUT_TWO(n) beads[1##n - 100] = w##n * 3 + a; beads[1##n - 52] = v##n ^ b;
+
+unsigned two_strings_of_beads(unsigned a, unsigned b)
+{
+	unsigned i, r = 0;
+
+	for (i = 0; i < 96; i++)
+		beads[i] = a * i ^ b;
+	{
+		BEADS(TAKE_TWO)
+		BEADS(PUT_TWO)
+	}
+	for (i = 0; i < 96; i++)
+		r = r * 31 + beads[i];
+	return r;
 }
 
 /* memory cleared by the compiler's own memset: short lengths, which become stores, longer

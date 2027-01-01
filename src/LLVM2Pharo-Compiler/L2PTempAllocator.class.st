@@ -1,7 +1,7 @@
 "
 I decide which method temporary holds each value of a function. A value needs a temporary only while it is alive, between the instruction that computes it and its last use, so values that are never alive together share one. A method has at most 63 temporaries; functions have many more values than that.
 
-I compute liveness with the usual backward data flow over the basic blocks, reduce the life of each value to one interval of instruction positions (from the first position where it is alive to the last), and hand out slots by walking the intervals in order (linear scan).
+I compute liveness with the usual backward data flow over the basic blocks, reduce the life of each value to one interval of instruction positions (from the first position where it is alive to the last), and hand out slots by walking the intervals in order (linear scan). At the end I number the slots so that the ones the code names most often come first: their bytecodes are the shortest.
 
 Two things are particular to how the function compiler emits code:
 - A phi is written on the edges that enter its block, at the position of the predecessor's terminator, and its operands are read there. So the interval of a phi reaches back to those terminators.
@@ -52,7 +52,8 @@ L2PTempAllocator >> allocate: aFunction layout: aCollectionOfBlocks plan: aStack
 	self numberInstructions.
 	self computeLiveness.
 	self computeIntervals.
-	self assignSlots
+	self assignSlots.
+	self numberSlotsByUse
 ]
 
 { #category : 'allocating' }
@@ -198,6 +199,36 @@ L2PTempAllocator >> storesBeforeItReads: anInstruction [
 	its operands to compute and write the new value."
 
 	^ #( #phi #atomicrmw #cmpxchg ) includes: anInstruction opcode
+]
+
+{ #category : 'allocating' }
+L2PTempAllocator >> numberSlotsByUse [
+	"Give the slots that are named most often the lowest numbers. The bytecodes for the first
+	temporaries of a method are one byte long, those for the others two, and those for what
+	the function compiler puts into an Array three; and the JIT refuses a method by its
+	bytes."
+
+	| uses numbers named |
+	named := OrderedCollection new.
+	layout do: [ :block |
+		block instructions do: [ :each |
+			each opcode == #phi
+				ifTrue: [
+					"Written and read on every edge into the block."
+					each operands do: [ :operand |
+						named add: each.
+						(self needsSlot: operand) ifTrue: [ named add: operand ] ] ]
+				ifFalse: [
+					(plan isOnStack: each) ifFalse: [
+						each hasResult ifTrue: [ named add: each ].
+						self addValuesReadBy: each to: named ] ] ] ].
+	uses := Array new: slotCount withAll: 0.
+	named do: [ :each | uses at: (slots at: each) put: (uses at: (slots at: each)) + 1 ].
+	numbers := Array new: slotCount.
+	((1 to: slotCount) asArray sorted: [ :a :b |
+		 (uses at: a) > (uses at: b) or: [ (uses at: a) = (uses at: b) and: [ a <= b ] ] ])
+		doWithIndex: [ :slot :number | numbers at: slot put: number ].
+	slots keys do: [ :each | slots at: each put: (numbers at: (slots at: each)) ]
 ]
 
 { #category : 'allocating' }

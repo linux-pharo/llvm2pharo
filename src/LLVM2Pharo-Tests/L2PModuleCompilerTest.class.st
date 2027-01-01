@@ -65,6 +65,16 @@ L2PModuleCompilerTest >> testAFunctionThatCannotBeTranslatedAsAWholeIsLeftAsAStu
 ]
 
 { #category : 'tests' }
+L2PModuleCompilerTest >> testAFunctionWithManyValuesKeepsSomeInAnArray [
+	"The reference run checks what it answers; this, that it is the case it is meant for."
+
+	| machineClass |
+	machineClass := L2PReferenceTest machineClassOf: 'control'.
+	self assert: ((machineClass >> (machineClass selectorOf: 'two_strings_of_beads')) symbolicBytecodes anySatisfy: [ :each |
+			 each description beginsWith: 'push: (Array new:' ])
+]
+
+{ #category : 'tests' }
 L2PModuleCompilerTest >> testCodeOutsideTheScopeIsReportedByNameAndPlace [
 
 	self
@@ -164,6 +174,29 @@ L2PModuleCompilerTest >> testGlobalsCanStartElsewhere [
 	self
 		assert: (machine call: 'func_ptr' withArguments: #( 12 5 6 ))
 		equals: (L2PReferenceTest machineClass new call: 'func_ptr' withArguments: #( 12 5 6 ))
+]
+
+{ #category : 'tests' }
+L2PModuleCompilerTest >> testTemporariesAreNumberedByUse [
+	"The first temporaries have the shortest bytecodes, so the values that are named most
+	often go there. A phi is named on every edge into its block."
+
+	| module |
+	module := L2PBitcodeReader readFile: (L2PFixtures bitcodeNamed: 'control').
+	#( 'clearings' 'choices' 'funnels' 'rare' ) do: [ :name |
+		| function allocator uses |
+		function := module functionNamed: name.
+		allocator := L2PTempAllocator new.
+		allocator allocate: function layout: function reversePostorder plan: L2PStackPlan new.
+		uses := Array new: allocator slotCount withAll: 0.
+		function instructions do: [ :each |
+			(each opcode == #phi
+				 ifTrue: [ each operands , (each operands collect: [ :operand | each ]) ]
+				 ifFalse: [ each hasResult ifTrue: [ each valuesRead copyWith: each ] ifFalse: [ each valuesRead ] ]) do: [ :value |
+				value isInstruction ifTrue: [
+					uses at: (allocator slotOf: value) put: (uses at: (allocator slotOf: value)) + 1 ] ] ].
+		self assert: uses size > 3.
+		self assert: (uses isSortedBy: [ :a :b | a >= b ]) ]
 ]
 
 { #category : 'tests' }
