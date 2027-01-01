@@ -565,7 +565,7 @@ L2PModuleCompiler >> write: aConstant at: anAddress into: aByteArray [
 	(aConstant isKindOf: L2PConstantAggregate) ifTrue: [
 		^ aConstant elements do: [ :each | self write: each value at: anAddress + each key into: aByteArray ] ].
 	size := aConstant type byteSize.
-	(aConstant type isInteger or: [ aConstant type isPointer ]) ifFalse: [
+	(aConstant type isInteger or: [ aConstant type isPointer or: [ aConstant type isCarriedFloat ] ]) ifFalse: [
 		^ self noteUnsupported: 'a global initializer of type ' , aConstant type printString in: 'the module' ].
 	(relativeData and: [ aConstant isConstantInteger not ]) ifTrue: [ ^ self writeAddress: aConstant at: anAddress size: size into: aByteArray ].
 	aByteArray

@@ -99,7 +99,10 @@ as it happens, including what does not work yet and what was tried and dropped.
 
 **Does not work yet**
 
-- Floating point, vectors, loads and stores of 128-bit integers, jumps to
+- Arithmetic, comparisons and conversions of floating point (values of
+  `float` and `double` are loaded, stored, passed and returned, as the
+  integers their bits make; of `long double` not even that), vectors, loads
+  and stores of 128-bit integers, jumps to
   the address of a label.
 - Running the Linux/Wasm kernel: its host does not exist, and 316 of its
   methods have more literals than the JIT of a released VM accepts (60).
@@ -120,7 +123,7 @@ as it happens, including what does not work yet and what was tried and dropped.
 llvm2pharo implements what the Linux kernel needs: the LLVM instructions,
 intrinsics and types that a kernel built without an MMU, for one CPU, up to a
 small init, really contains. Everything else makes the tool stop and say what
-it met, in which function, and how often. Floating point, vectors, exception
+it met, in which function, and how often. Floating-point arithmetic, vectors, exception
 handling instructions and the C++ and Rust runtimes are not implemented, and
 nothing is added ahead of need.
 

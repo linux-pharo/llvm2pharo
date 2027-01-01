@@ -25,7 +25,7 @@ L2PModuleCompilerTest >> testAFunctionStopsAtTheInstructionThatCannotBeTranslate
 		equals: #( 'twice_or_half' 'is_negative' 'seven_or_sign' 'sum_then_jump' 'count_down' ) asSet.
 	self
 		assert: (compiler reasonsFor: (compiler partlyTranslatedFunctions detect: [ :each | each name = 'twice_or_half' ]))
-		equals: #( 'a load of double' 'the instruction fdiv' 'the instruction fptosi' 'the instruction sitofp' ).
+		equals: #( 'the instruction fdiv' 'the instruction fptosi' 'the instruction sitofp' ).
 	"The paths without such an instruction work, also once the JIT has compiled the methods,
 	which it does with the stops in them."
 	20 timesRepeat: [

@@ -354,6 +354,19 @@ L2PFunctionCompiler >> emitBitReverse: anInstruction [
 	self storeResultOf: anInstruction
 ]
 
+{ #category : 'emitting - arithmetic' }
+L2PFunctionCompiler >> emitBitcast: anInstruction [
+	"Between a float or a double and the integer of the same width. The bits are what is
+	carried, so nothing happens to them."
+
+	| source |
+	source := anInstruction operands first.
+	((self selectorToRead: source type) notNil and: [ source type bits = anInstruction type bits ]) ifFalse: [
+		^ self unsupported: 'bitcast from ' , source type printString , ' to ' , anInstruction type printString ].
+	self push: source.
+	self storeResultOf: anInstruction
+]
+
 { #category : 'emitting' }
 L2PFunctionCompiler >> emitBlock: aBlock [
 
@@ -1420,9 +1433,9 @@ L2PFunctionCompiler >> isWide: aType [
 	"Whether values of this type are kept signed. Up to 60 bits an unsigned value is always a
 	SmallInteger. Above that, half of the unsigned range would be large integers, among them
 	every small negative number, so these types are kept signed instead: then only values
-	beyond 2^60 in either direction are large."
+	beyond 2^60 in either direction are large. The bits of a double are kept like an i64."
 
-	^ aType isInteger and: [ aType bits > 60 ]
+	^ (aType isInteger or: [ aType isCarriedFloat ]) and: [ aType bits > 60 ]
 ]
 
 { #category : 'emitting - control' }
@@ -1714,9 +1727,10 @@ L2PFunctionCompiler >> savedStackPointerTemp [
 
 { #category : 'emitting - helpers' }
 L2PFunctionCompiler >> selectorToRead: aType [
-	"64-bit values are read and written signed, the way they are kept."
+	"64-bit values are read and written signed, the way they are kept. A float or a double is
+	read and written as the integer its bits make."
 
-	(aType isPointer or: [ self isPlainInteger: aType ]) ifFalse: [ ^ nil ].
+	(aType isPointer or: [ aType isCarriedFloat or: [ self isPlainInteger: aType ] ]) ifFalse: [ ^ nil ].
 	^ (Dictionary newFromPairs: #( 8 #uint8AtOffset: 16 #uint16AtOffset: 32 #uint32AtOffset: 64 #int64AtOffset: ))
 		  at: aType bits
 		  ifAbsent: [ nil ]

@@ -78,6 +78,17 @@ L2PBitcodeReader >> aggregateAt: aRef type: aType typeRef: aTypeRef [
 		  yourself
 ]
 
+{ #category : 'constants' }
+L2PBitcodeReader >> bitsOfRealConstantAt: aRef type: aType [
+	"The bits of a float or double constant as an unsigned integer. libLLVM folds the cast to
+	an integer of the same width, so no value passes through a Float here, which would lose
+	the payload of a NaN."
+
+	^ llvm constIntZExtValue: (llvm
+			   constBitCast: aRef
+			   to: (llvm intTypeInContext: context bits: aType bits))
+]
+
 { #category : 'building' }
 L2PBitcodeReader >> buildModule [
 
@@ -106,6 +117,11 @@ L2PBitcodeReader >> constantAt: aRef [
 			  value: (type bits > 64
 					   ifTrue: [ self wideConstantAt: aRef type: type ]
 					   ifFalse: [ llvm constIntZExtValue: aRef ]);
+			  yourself ].
+	(kind = 19 and: [ type isCarriedFloat ]) ifTrue: [
+		^ L2PConstantInt new
+			  type: type;
+			  value: (self bitsOfRealConstantAt: aRef type: type);
 			  yourself ].
 	kind = 20 ifTrue: [ ^ L2PConstantInt new type: type; value: 0; yourself ].
 	"The address of a label (&&label, the kernel's _THIS_IP_). Code has no addresses here; it
@@ -491,6 +507,8 @@ L2PBitcodeReader >> typeAt: aRef [
 		  type kind ifNil: [ type setKind: #other bits: nil ].
 		  type kind == #integer ifTrue: [ type setKind: #integer bits: (llvm intTypeWidth: aRef) ].
 		  type kind == #pointer ifTrue: [ type setKind: #pointer bits: module pointerBytes * 8 ].
+		  type kind == #float ifTrue: [ type setKind: #float bits: 32 ].
+		  type kind == #double ifTrue: [ type setKind: #double bits: 64 ].
 		  "Also a type nothing is computed with has a size: a variable of it still has its place."
 		  ((#( #void #label #function #metadata ) includes: type kind) not and: [ (llvm typeIsSized: aRef) ~= 0 ])
 			  ifTrue: [

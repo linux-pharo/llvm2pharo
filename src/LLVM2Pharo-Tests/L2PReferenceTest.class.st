@@ -157,6 +157,15 @@ L2PReferenceTest >> testFunctionPointers [
 ]
 
 { #category : 'tests' }
+L2PReferenceTest >> testFloatsAreCarried [
+	"Values of float and double are loaded, stored, passed, answered and written in constants
+	as the integers their bits make, whatever they are: among the arguments are NaNs."
+
+	#( 'pass_wide' 'pass_narrow' 'wide_entry' 'narrow_entry' 'through_a_list' ) do: [ :each |
+		self assertSameAsReference: each in: 'carried' ]
+]
+
+{ #category : 'tests' }
 L2PReferenceTest >> testFunnelShiftsToTheRight [
 	"Rotations to the right and a shift across two words: llvm.fshr on 32 and 64 bits."
 

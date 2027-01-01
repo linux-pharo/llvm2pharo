@@ -151,6 +151,12 @@ L2PLibLLVM >> constIntSExtValue: aValue [
 ]
 
 { #category : 'values' }
+L2PLibLLVM >> constBitCast: aConstant to: aType [
+
+	^ self ffiCall: #( ulong LLVMConstBitCast ( ulong aConstant , ulong aType ) )
+]
+
+{ #category : 'values' }
 L2PLibLLVM >> constIntZExtValue: aValue [
 
 	^ self ffiCall: #( ulonglong LLVMConstIntGetZExtValue ( ulong aValue ) )
@@ -338,6 +344,12 @@ L2PLibLLVM >> inlineAssemblyString: aValue length: lengthHolder [
 L2PLibLLVM >> instructionOpcode: anInstruction [
 
 	^ self ffiCall: #( int LLVMGetInstructionOpcode ( ulong anInstruction ) )
+]
+
+{ #category : 'types' }
+L2PLibLLVM >> intTypeInContext: aContext bits: anInteger [
+
+	^ self ffiCall: #( ulong LLVMIntTypeInContext ( ulong aContext , uint anInteger ) )
 ]
 
 { #category : 'types' }
