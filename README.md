@@ -112,9 +112,6 @@ as it happens, including what does not work yet and what was tried and dropped.
   the time goes and what is planned:
   [performance](https://github.com/linux-pharo/linux-pharo/blob/main/docs/design/performance.md).
 - Linking several modules, and laying out a kernel image.
-- Booting a kernel in the minimal image. The kernel's `lib/` check gives
-  the reference's answer for all 17,000 calls there, as in the full image,
-  but the boot of a kernel has not been compared between the two images.
 - Code for the instruction sets the project adds to the VM: a method file
   can carry it beside the portable code, but nothing emits it yet.
 
