@@ -44,6 +44,23 @@ unsigned shifts(unsigned a, unsigned b, unsigned n)
 	return r;
 }
 
+/* A shift that is asked for only when its amount is below the width. The compiler shifts
+ * before it asks, by 2^32 - 1 when the condition is 0, and drops what came of it. */
+unsigned shift_or_zero(unsigned a, unsigned n)
+{
+	unsigned aligned = n & 31;
+
+	return (aligned ? 1u << (aligned - 1) : 0) + (aligned ? a >> (aligned - 1) : 0) +
+	       (aligned ? (unsigned)((int)a >> (aligned - 1)) : 0);
+}
+
+unsigned long long wide_shift_or_zero(unsigned long long a, unsigned n)
+{
+	unsigned aligned = n & 63;
+
+	return (aligned ? a << (aligned - 1) : 0) ^ (aligned ? a >> (aligned - 1) : 0);
+}
+
 /* the same on 64 bits, with values around the sign bit */
 unsigned long long wide(unsigned long long a, unsigned long long b, unsigned n)
 {

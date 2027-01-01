@@ -1031,7 +1031,7 @@ L2PFunctionCompiler >> emitShl: anInstruction [
 				pushLiteral: amount value;
 				send: #bitShift: ]
 		ifFalse: [
-			self pushUnsigned: amount.
+			self pushAmountOfLeftShift: amount.
 			builder send: #bitShift:.
 			self wrapGrownTo: type ].
 	self storeResultOf: anInstruction
@@ -1572,6 +1572,26 @@ L2PFunctionCompiler >> push: aValue [
 				   ifFalse: [ 0 ]) ].
 	linker relativeData ifTrue: [ ^ self pushPlaced: aValue ].
 	builder pushLiteral: (linker addressOf: aValue)
+]
+
+{ #category : 'emitting - helpers' }
+L2PFunctionCompiler >> pushAmountOfLeftShift: aValue [
+	"How far to shift left, below the width of the type. The result of a shift by more is
+	undefined, but the shift itself is not forbidden: the compiler moves it in front of the
+	test that was to keep it from happening (x ? 1 << (x - 1) : 0) and drops the result. A
+	shift by 2^32 - 1 would then ask the image for an integer of half a gigabyte. So the
+	amount is cut to the width, unless an and did that already."
+
+	| mask |
+	mask := (1 bitShift: (aValue type bits - 1) highBit) - 1.
+	aValue isConstantInteger ifTrue: [ ^ builder pushLiteral: (aValue value bitAnd: mask) ].
+	self push: aValue.
+	(aValue isInstruction and: [
+		 aValue opcode == #and and: [
+			 aValue operands second isConstantInteger and: [ aValue operands second value <= mask ] ] ]) ifTrue: [ ^ self ].
+	builder
+		pushLiteral: mask;
+		send: #bitAnd:
 ]
 
 { #category : 'emitting - memory' }

@@ -221,6 +221,13 @@ L2PReferenceTest >> testSectionBetweenBoundarySymbols [
 ]
 
 { #category : 'tests' }
+L2PReferenceTest >> testShiftsTheCompilerMovedInFrontOfTheirCondition [
+
+	self assertSameAsReference: 'shift_or_zero' in: 'control'.
+	self assertSameAsReference: 'wide_shift_or_zero' in: 'control'
+]
+
+{ #category : 'tests' }
 L2PReferenceTest >> testShiftsByAVariableAmount [
 
 	self assertSameAsReference: 'shifts' in: 'control'
