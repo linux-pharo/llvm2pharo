@@ -1,5 +1,12 @@
 "Load llvm2pharo from this checkout into the running image (the image is not saved)."
 
+"What the reader makes of a module lives until the whole module is compiled. The VM's collector
+of young objects moves most of it from one survivor space to the other every time it runs: when
+more than nine tenths of the space are full it gives only the oldest tenth to old space. Parameter
+6 is how much stays; with 0 all of it goes at once. The VM does not keep this in a saved image."
+Smalltalk vm parameterAt: 6 put: 0.
+!
+
 "Say so when the image is not the build this project is tested with (scripts/pharo-version)."
 (OSEnvironment current at: 'LLVM2PHARO_PHARO_BUILD' ifAbsent: [ nil ]) ifNotNil: [ :expected |
 	SystemVersion current build printString = expected ifFalse: [
