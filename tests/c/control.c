@@ -450,3 +450,29 @@ unsigned long long choices(unsigned long long a, unsigned long long b, unsigned 
 	ua = LEAST(ua, ub);
 	return r ^ ua;
 }
+
+/* 64-bit words that are read from memory only to see whether they are the same: equal, or
+ * different in one half, or in both */
+struct page_of_secrets {
+	unsigned long long before, secret, after;
+};
+static struct page_of_secrets left, right;
+
+unsigned same_secret(unsigned long long a, unsigned long long b, unsigned how)
+{
+	struct page_of_secrets *volatile hidden = &right;
+	struct page_of_secrets *other = hidden;
+	unsigned r = 0;
+
+	left.before = left.secret = left.after = a;
+	other->before = how & 1 ? a : b;
+	other->secret = how & 2 ? a ^ (b << 32) : a ^ (unsigned)b;
+	other->after = how & 4 ? a : ~a;
+	__asm__ volatile("" : : : "memory");
+	if (left.before == other->before)
+		r |= 1;
+	if (left.secret != other->secret)
+		r |= 2;
+	r |= (unsigned)(left.after == other->after) << 2;
+	return r;
+}

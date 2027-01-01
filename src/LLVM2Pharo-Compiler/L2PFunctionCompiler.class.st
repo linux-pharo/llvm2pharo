@@ -101,6 +101,16 @@ L2PFunctionCompiler >> choose: anInstruction when: aSelector pushing: aPushSelec
 	builder jumpAheadTarget: end
 ]
 
+{ #category : 'testing' }
+L2PFunctionCompiler >> comparesWordsInMemory: anInstruction [
+	"Whether this comparison asks only if two 64-bit values are equal that are read from
+	memory for nothing else (both loads would be emitted here, on the stack)."
+
+	^ (#( #eq #ne ) includes: anInstruction predicate) and: [
+		  anInstruction operands allSatisfy: [ :each |
+			  (plan isOnStack: each) and: [ each opcode == #load and: [ each accessType isInteger and: [ each accessType bits = 64 ] ] ] ] ]
+]
+
 { #category : 'compiling' }
 L2PFunctionCompiler >> compile: aFunction for: aModuleCompiler [
 	"When keeping expressions on the stack makes a method the bytecode builder refuses (the
@@ -604,6 +614,12 @@ L2PFunctionCompiler >> emitIcmp: anInstruction [
 		            at: predicate.
 	((#( #eq #ne ) includes: predicate) or: [ type isPointer or: [ self isPlainInteger: type ] ]) ifFalse: [
 		^ self unsupported: 'icmp ' , predicate , ' on ' , type printString ].
+	(self comparesWordsInMemory: anInstruction) ifTrue: [
+		self pushDifferenceOfLoads: anInstruction operands.
+		builder
+			pushLiteral: 0;
+			send: selector.
+		^ self storeResultOf: anInstruction ].
 	anInstruction operands do: [ :each |
 		(#( #eq #ne ) includes: predicate)
 			ifTrue: [ self push: each ]
@@ -1543,6 +1559,25 @@ L2PFunctionCompiler >> push: aValue [
 				   ifFalse: [ 0 ]) ].
 	linker relativeData ifTrue: [ ^ self pushPlaced: aValue ].
 	builder pushLiteral: (linker addressOf: aValue)
+]
+
+{ #category : 'emitting - memory' }
+L2PFunctionCompiler >> pushDifferenceOfLoads: twoLoads [
+	"Push 0 when the two 64-bit words in memory are the same and another small integer when
+	not. The words are compared half by half and never put together: one with random bits,
+	such as the secret by which an allocator knows its own pages, would be a large integer."
+
+	#( 0 4 ) do: [ :offset |
+		twoLoads do: [ :each |
+			builder pushInstVar: 1.
+			self push: each operands first.
+			offset = 0 ifFalse: [
+				builder
+					pushLiteral: offset;
+					send: #+ ].
+			builder send: #uint32AtOffset: ].
+		builder send: #- ].
+	builder send: #bitOr:
 ]
 
 { #category : 'emitting - memory' }
