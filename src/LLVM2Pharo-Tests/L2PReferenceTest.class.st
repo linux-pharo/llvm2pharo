@@ -191,6 +191,18 @@ L2PReferenceTest >> testManyValuesAliveAtOnce [
 ]
 
 { #category : 'tests' }
+L2PReferenceTest >> testManyConstants [
+	"With its small integers as literals the method would have more than the JIT takes."
+
+	| machineClass |
+	self assertSameAsReference: 'many_constants' in: 'control'.
+	machineClass := self class machineClassOf: 'control'.
+	self
+		assert: (machineClass >> (machineClass selectorOf: 'many_constants')) numLiterals
+		<= L2PFunctionCompiler maxLiteralsOfTheJIT
+]
+
+{ #category : 'tests' }
 L2PReferenceTest >> testMemmoveBitCountsAndCheckedArithmetic [
 
 	self assertSameAsReference: 'moves' in: 'control'

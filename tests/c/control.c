@@ -517,3 +517,15 @@ unsigned same_secret(unsigned long long a, unsigned long long b, unsigned how)
 	r |= (unsigned)(left.after == other->after) << 2;
 	return r;
 }
+
+/* More different constants than the JIT takes literals: 400 of them, of one byte, of two
+ * and, from the comparison, negative ones. */
+#define MIX(k) a = (a ^ (k)) + ((a >> 3) & ((k) + 9000)); if ((int)a > -(k) - 2) b += a;
+#define MIX10(k) MIX(k) MIX(k + 7) MIX(k + 14) MIX(k + 21) MIX(k + 28) MIX(k + 35) MIX(k + 42) \
+	MIX(k + 49) MIX(k + 56) MIX(k + 63)
+unsigned many_constants(unsigned a, unsigned b)
+{
+	MIX10(100) MIX10(1000) MIX10(2000) MIX10(3000) MIX10(4000) MIX10(5000) MIX10(6000)
+	MIX10(7000) MIX10(8000) MIX10(20000)
+	return a ^ b;
+}

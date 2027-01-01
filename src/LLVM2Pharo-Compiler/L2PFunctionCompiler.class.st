@@ -51,6 +51,13 @@ L2PFunctionCompiler class >> keepExpressionsOnStack [
 	^ KeepExpressionsOnStack ifNil: [ true ]
 ]
 
+{ #category : 'accessing' }
+L2PFunctionCompiler class >> maxLiteralsOfTheJIT [
+	"Of the VM this project builds (MaxLiteralCountForCompile)."
+
+	^ 255
+]
+
 { #category : 'settings' }
 L2PFunctionCompiler class >> keepExpressionsOnStack: aBoolean [
 
@@ -146,7 +153,7 @@ L2PFunctionCompiler >> compileOnce: aFunction for: aModuleCompiler [
 			popTop ].
 	layout do: [ :each | self emitBlock: each ].
 	brokenStop ifTrue: [ ^ nil ].
-	^ [ builder ir compiledMethod ]
+	^ [ self methodWithFewLiterals: builder ir ]
 		  on: Error
 		  do: [ :error |
 			  self unsupported: 'a method the bytecode builder refuses (' , error messageText , ')'.
@@ -1487,6 +1494,22 @@ L2PFunctionCompiler >> maxStoresToClear [
 	is nine bytes of a method that the JIT refuses when it grows too large."
 
 	^ 8
+]
+
+{ #category : 'compiling' }
+L2PFunctionCompiler >> methodWithFewLiterals: anIR [
+	"The JIT takes methods with up to 255 literals and leaves the others to the interpreter.
+	For a method with more, generate the bytecode again with the small integers in it: the
+	constants of a large function are mostly such. Not for every method, since pushing one of
+	the first 32 literals is a byte shorter."
+
+	| method |
+	method := anIR compiledMethod.
+	method numLiterals <= self class maxLiteralsOfTheJIT ifTrue: [ ^ method ].
+	anIR compilationContext: (anIR compilationContext copy
+			 encoderClass: L2PLiteralSparingEncoder;
+			 yourself).
+	^ anIR generate
 ]
 
 { #category : 'emitting - control' }
