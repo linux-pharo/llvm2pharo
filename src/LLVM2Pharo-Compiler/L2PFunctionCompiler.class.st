@@ -1681,17 +1681,31 @@ L2PFunctionCompiler >> pushNegatedShiftAmount: aValue [
 L2PFunctionCompiler >> pushPlaced: aValue [
 	"Push a constant address of a program that can be placed. The address of a global is the
 	machine's dataBase, its fourth variable, plus the address the global was laid out at:
-	one push and one addition of small integers more than a number in the method."
+	one push and one addition of small integers more than a number in the method.
 
-	| bases |
+	A constant can also hold the place of the globals another number of times, or be narrower
+	than an address: what the compiler leaves of p - table + 1 in 8 bits is the low byte of
+	p plus the constant 1 - table, which holds the place -1 times. Such a constant is the
+	place times that number plus the rest, cut to the width of its type."
+
+	| bases type |
 	bases := linker basesIn: aValue.
 	bases = 0 ifTrue: [ ^ builder pushLiteral: (linker addressOf: aValue) ].
+	type := aValue type.
+	builder pushInstVar: 4.
 	bases = 1 ifFalse: [
-		^ self unsupported: 'a constant that holds the place of the globals ' , bases printString , ' times' ].
+		builder
+			pushLiteral: bases;
+			send: #* ].
 	builder
-		pushInstVar: 4;
 		pushLiteral: (linker offsetOf: aValue);
-		send: #+
+		send: #+.
+	((bases = 1 and: [ type isInteger not or: [ type bits = 32 ] ]) or: [ self isWide: type ]) ifTrue: [ ^ self ].
+	builder
+		pushLiteral: (type isInteger
+				 ifTrue: [ type mask ]
+				 ifFalse: [ 16rFFFFFFFF ]);
+		send: #bitAnd:
 ]
 
 { #category : 'emitting - helpers' }

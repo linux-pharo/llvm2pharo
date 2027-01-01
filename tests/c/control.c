@@ -529,3 +529,24 @@ unsigned many_constants(unsigned a, unsigned b)
 	MIX10(7000) MIX10(8000) MIX10(20000)
 	return a ^ b;
 }
+
+/*
+ * A distance inside a table, kept in 8 bits: the compiler turns it into the
+ * low byte of the pointer plus a constant, 1 minus the address of the table.
+ * In a program that can be placed that constant holds the place of the
+ * variables with a minus sign.
+ */
+static const char kinds[8] = { 3, 1, 4, 1, 5, 9, 2, 6 };
+
+static __attribute__((noinline)) const char *kind_at(unsigned i)
+{
+	return kinds + (i & 7);
+}
+
+unsigned narrow_places(unsigned a, unsigned b)
+{
+	const char *p = kind_at(a);
+	unsigned char distance = (unsigned char)(p - kinds + 1);
+
+	return distance * 256u + (unsigned char)*p + (b & 1);
+}

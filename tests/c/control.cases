@@ -21,3 +21,4 @@ same_secret  i64 i64 i32  -> i32
 shift_or_zero       i32 i32  -> i32
 wide_shift_or_zero  i64 i32  -> i64
 many_constants      i32 i32  -> i32
+narrow_places  i32 i32  -> i32

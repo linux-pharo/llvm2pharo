@@ -221,6 +221,14 @@ L2PReferenceTest >> testOneHundredTwentyEightBitsAndReversedBits [
 ]
 
 { #category : 'tests' }
+L2PReferenceTest >> testNarrowDistanceInATable [
+	"The compiler's constant for it holds the address of the table with a minus sign and is
+	8 bits wide. The placed program runs it in testAddressesFromABase."
+
+	self assertSameAsReference: 'narrow_places' in: 'control'
+]
+
+{ #category : 'tests' }
 L2PReferenceTest >> testPointersInTheData [
 
 	self assertSameAsReference: 'pointers' in: 'control'
