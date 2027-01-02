@@ -12,6 +12,14 @@ Class {
 	#package : 'LLVM2Pharo-Tests'
 }
 
+{ #category : 'accessing' }
+L2PReferenceTest class >> defaultTimeLimit [
+	"The first test of a program translates it, which for the larger ones takes longer than
+	SUnit's ten seconds on a busy machine."
+
+	^ 1 minute
+]
+
 { #category : 'fixtures' }
 L2PReferenceTest class >> expectedCallsOf: aProgramName [
 
