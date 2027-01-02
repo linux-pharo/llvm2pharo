@@ -550,3 +550,26 @@ unsigned narrow_places(unsigned a, unsigned b)
 
 	return distance * 256u + (unsigned char)*p + (b & 1);
 }
+
+/* A thousand values that live across a loop: more than the temporaries of a method and one
+   Array of them hold, and a body longer than a jump of 16 bits reaches, forwards and back. */
+#define TEN(M, p) M(p##0) M(p##1) M(p##2) M(p##3) M(p##4) M(p##5) M(p##6) M(p##7) M(p##8) M(p##9)
+#define HUNDRED(M, p) TEN(M, p##0) TEN(M, p##1) TEN(M, p##2) TEN(M, p##3) TEN(M, p##4) \
+	TEN(M, p##5) TEN(M, p##6) TEN(M, p##7) TEN(M, p##8) TEN(M, p##9)
+#define THOUSAND(M) HUNDRED(M, 0) HUNDRED(M, 1) HUNDRED(M, 2) HUNDRED(M, 3) HUNDRED(M, 4) \
+	HUNDRED(M, 5) HUNDRED(M, 6) HUNDRED(M, 7) HUNDRED(M, 8) HUNDRED(M, 9)
+#define START(n) unsigned x##n = seed + __COUNTER__ * 2654435761u;
+#define STEP(n) x##n = (x##n ^ carry) * 1664525u + (carry >> 7); carry = x##n;
+#define GATHER(n) r = r * 31u + x##n;
+
+unsigned thousand_values(unsigned seed, unsigned rounds)
+{
+	unsigned carry = seed, r = 0, j;
+
+	THOUSAND(START)
+	for (j = 0; j < (rounds & 3); j++) {
+		THOUSAND(STEP)
+	}
+	THOUSAND(GATHER)
+	return r;
+}

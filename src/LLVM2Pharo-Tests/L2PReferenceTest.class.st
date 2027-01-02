@@ -203,6 +203,13 @@ L2PReferenceTest >> testManyConstants [
 ]
 
 { #category : 'tests' }
+L2PReferenceTest >> testMoreValuesThanOneArrayHolds [
+	"Several temp vectors, and jumps further than 32767 bytes."
+
+	self assertSameAsReference: 'thousand_values' in: 'control'
+]
+
+{ #category : 'tests' }
 L2PReferenceTest >> testMemmoveBitCountsAndCheckedArithmetic [
 
 	self assertSameAsReference: 'moves' in: 'control'

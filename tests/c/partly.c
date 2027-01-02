@@ -65,7 +65,7 @@ done:
  * More values alive at once than one method holds: this one cannot be
  * translated as a whole, and stops when it is called.
  */
-volatile int crowd_in[0x300], crowd_out[0x300];
+volatile int crowd_in[0xe00], crowd_out[0xe00];
 
 #define H(M, p) M(p##0) M(p##1) M(p##2) M(p##3) M(p##4) M(p##5) M(p##6) M(p##7) \
 	M(p##8) M(p##9) M(p##a) M(p##b) M(p##c) M(p##d) M(p##e) M(p##f)
@@ -76,6 +76,10 @@ volatile int crowd_in[0x300], crowd_out[0x300];
 
 void crowd(void)
 {
-	HH(LOAD, 1) HH(LOAD, 2)
-	HH(STORE, 1) HH(STORE, 2)
+	HH(LOAD, 1) HH(LOAD, 2) HH(LOAD, 3) HH(LOAD, 4) HH(LOAD, 5)
+	HH(LOAD, 6) HH(LOAD, 7) HH(LOAD, 8) HH(LOAD, 9) HH(LOAD, a)
+	HH(LOAD, b) HH(LOAD, c) HH(LOAD, d)
+	HH(STORE, 1) HH(STORE, 2) HH(STORE, 3) HH(STORE, 4) HH(STORE, 5)
+	HH(STORE, 6) HH(STORE, 7) HH(STORE, 8) HH(STORE, 9) HH(STORE, a)
+	HH(STORE, b) HH(STORE, c) HH(STORE, d)
 }

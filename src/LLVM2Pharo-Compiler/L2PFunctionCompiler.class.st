@@ -192,9 +192,10 @@ L2PFunctionCompiler >> declareTemps [
 	allocator gives every result a slot that is free while the result is alive. The first slots
 	are temporaries of the method. When there are more slots than that, the rest live in one
 	Array held by a temporary (a temp vector), which bytecodes can read and write directly.
-	Answer whether the function fits in one method."
+	Each vector holds no more than one bytecode can make, so a function with many values has
+	several. Answer whether the function fits in one method."
 
-	| allocator direct |
+	| allocator direct vectors slots |
 	function parameters do: [ :each | self declareTempFor: each ].
 	function isVariadic ifTrue: [ builder addTemp: self variableArgumentsTemp ].
 	usesStack := function instructions anySatisfy: [ :each | each opcode == #alloca ].
@@ -202,14 +203,24 @@ L2PFunctionCompiler >> declareTemps [
 	allocator := L2PTempAllocator new.
 	allocator allocate: function layout: layout plan: plan.
 	direct := self maxDirectTemps - (linker argumentCountOf: function) - (usesStack ifTrue: [ 1 ] ifFalse: [ 0 ]).
-	allocator slotCount > direct ifTrue: [ direct := direct - 1 ].
-	allocator slotCount - direct > self maxOverflowTemps ifTrue: [
-		self unsupported: 'a function with more than ' , (direct + self maxOverflowTemps) printString , ' values alive at once'.
+	slots := allocator slotCount.
+	vectors := 0.
+	"Every vector takes one of the method's own temporaries."
+	[ slots - (direct - vectors) > (vectors * self maxTempsPerVector) and: [ vectors < self maxTempVectors ] ]
+		whileTrue: [ vectors := vectors + 1 ].
+	direct := direct - vectors.
+	slots - direct > (vectors * self maxTempsPerVector) ifTrue: [
+		self unsupported: 'a function with more than ' , (direct + (vectors * self maxTempsPerVector)) printString
+				, ' values alive at once (' , slots printString , ')'.
 		^ false ].
-	1 to: (allocator slotCount min: direct) do: [ :slot | builder addTemp: (self tempNameOfSlot: slot) ].
-	allocator slotCount > direct ifTrue: [
-		overflowTemps := (direct + 1 to: allocator slotCount) collect: [ :slot | self tempNameOfSlot: slot ].
-		builder createTempVectorNamed: self overflowVectorTemp withVars: overflowTemps asArray ].
+	1 to: (slots min: direct) do: [ :slot | builder addTemp: (self tempNameOfSlot: slot) ].
+	1 to: vectors do: [ :number |
+		| first names vector |
+		first := direct + ((number - 1) * self maxTempsPerVector) + 1.
+		names := (first to: (first + self maxTempsPerVector - 1 min: slots)) collect: [ :slot | self tempNameOfSlot: slot ].
+		vector := self overflowVectorTemp: number.
+		names do: [ :each | overflowTemps at: each put: vector ].
+		builder createTempVectorNamed: vector withVars: names asArray ].
 	layout do: [ :block |
 		block instructions do: [ :each |
 			(each hasResult and: [ (plan isOnStack: each) not ]) ifTrue: [
@@ -1411,7 +1422,7 @@ L2PFunctionCompiler >> initialize [
 	brokenStop := false.
 	order := IdentityDictionary new.
 	plan := L2PStackPlan new.
-	overflowTemps := #(  )
+	overflowTemps := IdentityDictionary new
 ]
 
 { #category : 'emitting - helpers' }
@@ -1482,10 +1493,17 @@ L2PFunctionCompiler >> maxDirectTemps [
 ]
 
 { #category : 'compiling' }
-L2PFunctionCompiler >> maxOverflowTemps [
-	"The bytecodes that reach into a temp vector have one byte for the index."
+L2PFunctionCompiler >> maxTempVectors [
+	"Each is a temporary less for the values the code names most often."
 
-	^ 256
+	^ 24
+]
+
+{ #category : 'compiling' }
+L2PFunctionCompiler >> maxTempsPerVector [
+	"The bytecode that makes the Array of a temp vector says its size in seven bits."
+
+	^ 127
 ]
 
 { #category : 'emitting - intrinsics' }
@@ -1501,11 +1519,12 @@ L2PFunctionCompiler >> methodWithFewLiterals: anIR [
 	"The JIT takes methods with up to 255 literals and leaves the others to the interpreter.
 	For a method with more, generate the bytecode again with the small integers in it: the
 	constants of a large function are mostly such. Not for every method, since pushing one of
-	the first 32 literals is a byte shorter."
+	the first 32 literals is a byte shorter. The same second encoder writes the jumps that
+	are too far for the usual one, which refuses the method."
 
 	| method |
-	method := anIR compiledMethod.
-	method numLiterals <= self class maxLiteralsOfTheJIT ifTrue: [ ^ method ].
+	method := [ anIR compiledMethod ] on: Error do: [ nil ].
+	(method notNil and: [ method numLiterals <= self class maxLiteralsOfTheJIT ]) ifTrue: [ ^ method ].
 	anIR compilationContext: (anIR compilationContext copy
 			 encoderClass: L2PLiteralSparingEncoder;
 			 yourself).
@@ -1548,9 +1567,9 @@ L2PFunctionCompiler >> normalizeWide: aType [
 ]
 
 { #category : 'compiling' }
-L2PFunctionCompiler >> overflowVectorTemp [
+L2PFunctionCompiler >> overflowVectorTemp: aNumber [
 
-	^ #overflow
+	^ ('overflow' , aNumber printString) asSymbol
 ]
 
 { #category : 'emitting - control' }
@@ -1732,9 +1751,10 @@ L2PFunctionCompiler >> pushTempOf: aValue [
 
 	| name |
 	name := temps at: aValue.
-	(overflowTemps includes: name)
-		ifTrue: [ builder pushRemoteTemp: name inVector: self overflowVectorTemp ]
-		ifFalse: [ builder pushTemp: name ]
+	overflowTemps
+		at: name
+		ifPresent: [ :vector | builder pushRemoteTemp: name inVector: vector ]
+		ifAbsent: [ builder pushTemp: name ]
 ]
 
 { #category : 'emitting - helpers' }
@@ -1873,9 +1893,10 @@ L2PFunctionCompiler >> storeKeepingResultOf: anInstruction [
 
 	| name |
 	name := temps at: anInstruction.
-	(overflowTemps includes: name)
-		ifTrue: [ builder storeRemoteTemp: name inVector: self overflowVectorTemp ]
-		ifFalse: [ builder storeTemp: name ]
+	overflowTemps
+		at: name
+		ifPresent: [ :vector | builder storeRemoteTemp: name inVector: vector ]
+		ifAbsent: [ builder storeTemp: name ]
 ]
 
 { #category : 'emitting - memory' }
