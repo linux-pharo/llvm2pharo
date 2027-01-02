@@ -1,0 +1,75 @@
+# name  argument types  ->  result type
+# f64 and f32 are integers of 64 and 32 bits that hold the bits of a number: they
+# are picked to be numbers worth computing with (see make-native.mjs).
+add64 f64 f64 -> i64
+sub64 f64 f64 -> i64
+mul64f f64 f64 -> i64
+div64 f64 f64 -> i64
+rem64 f64 f64 -> i64
+copy64 f64 f64 -> i64
+min64 f64 f64 -> i64
+max64 f64 f64 -> i64
+add32 f32 f32 -> i32
+sub32 f32 f32 -> i32
+mul32 f32 f32 -> i32
+div32 f32 f32 -> i32
+rem32 f32 f32 -> i32
+copy32 f32 f32 -> i32
+min32 f32 f32 -> i32
+max32 f32 f32 -> i32
+neg64 f64 -> i64
+abs64 f64 -> i64
+sqrt64 f64 -> i64
+floor64 f64 -> i64
+ceil64 f64 -> i64
+trunc64 f64 -> i64
+rint64 f64 -> i64
+nearby64 f64 -> i64
+round64 f64 -> i64
+even64 f64 -> i64
+neg32 f32 -> i32
+abs32 f32 -> i32
+sqrt32 f32 -> i32
+floor32 f32 -> i32
+ceil32 f32 -> i32
+trunc32 f32 -> i32
+rint32 f32 -> i32
+round32 f32 -> i32
+chain64 f64 f64 f64 -> i64
+fma64 f64 f64 f64 -> i64
+muladd64 f64 f64 f64 -> i64
+chain32 f32 f32 f32 -> i32
+fma32 f32 f32 f32 -> i32
+muladd32 f32 f32 f32 -> i32
+compare64 f64 f64 -> i32
+compare32 f32 f32 -> i32
+pick64 f64 f64 -> i64
+classify64 f64 -> i32
+is_subnormal64 f64 -> i32
+is_class64 f64 -> i32
+classify32 f32 -> i32
+is_class32 f32 -> i32
+d_from_i32 i32 -> i64
+d_from_u32 i32 -> i64
+d_from_i64 i64 -> i64
+d_from_u64 i64 -> i64
+f_from_i32 i32 -> i32
+f_from_u32 i32 -> i32
+f_from_i64 i64 -> i32
+f_from_u64 i64 -> i32
+d_from_small i32 -> i64
+d_from_bool i32 i32 -> i64
+i32_from_d f64 -> i32
+u32_from_d f64 -> i32
+i8_from_d f64 -> i32
+u16_from_d f64 -> i32
+i64_from_d f64 -> i64
+u64_from_d f64 -> i64
+i32_from_f f32 -> i32
+i64_from_f f32 -> i64
+u64_from_f f32 -> i64
+extend f32 -> i64
+narrow f64 -> i32
+constants64 f64 i32 -> i64
+stored64 f64 f64 i32 -> i64
+series64 f64 i32 -> i64

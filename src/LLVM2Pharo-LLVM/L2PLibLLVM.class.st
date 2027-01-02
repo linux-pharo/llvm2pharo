@@ -145,15 +145,15 @@ L2PLibLLVM >> calledValue: aCall [
 ]
 
 { #category : 'values' }
-L2PLibLLVM >> constIntSExtValue: aValue [
-
-	^ self ffiCall: #( longlong LLVMConstIntGetSExtValue ( ulong aValue ) )
-]
-
-{ #category : 'values' }
 L2PLibLLVM >> constBitCast: aConstant to: aType [
 
 	^ self ffiCall: #( ulong LLVMConstBitCast ( ulong aConstant , ulong aType ) )
+]
+
+{ #category : 'values' }
+L2PLibLLVM >> constIntSExtValue: aValue [
+
+	^ self ffiCall: #( longlong LLVMConstIntGetSExtValue ( ulong aValue ) )
 ]
 
 { #category : 'values' }
@@ -259,6 +259,12 @@ L2PLibLLVM >> disposeModule: aModule [
 L2PLibLLVM >> elementType: aType [
 
 	^ self ffiCall: #( ulong LLVMGetElementType ( ulong aType ) )
+]
+
+{ #category : 'instructions' }
+L2PLibLLVM >> fcmpPredicate: anInstruction [
+
+	^ self ffiCall: #( int LLVMGetFCmpPredicate ( ulong anInstruction ) )
 ]
 
 { #category : 'functions' }

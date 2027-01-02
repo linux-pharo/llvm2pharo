@@ -1,7 +1,7 @@
 "
 I am an LLVM type, reduced to what the translator needs: my kind, my width in bits when I am an integer, and my size and alignment in bytes as the module's data layout defines them.
 
-kind is one of #void #integer #pointer #struct #array #function #label #metadata, the name of a floating-point type (#half #float #double #x86_fp80 #fp128 #ppc_fp128), or #other. Values of #float and #double are carried as the integers their bits make, 32 and 64 of them: they are loaded, stored, passed and answered, and nothing is computed with them. Of the other floating-point types and of #other there are no values; they are named so that what is refused can be said, and sized so that variables of them have their place.
+kind is one of #void #integer #pointer #struct #array #function #label #metadata, the name of a floating-point type (#half #float #double #x86_fp80 #fp128 #ppc_fp128), or #other. Values of #float and #double are carried as the integers their bits make, 32 and 64 of them: they are loaded, stored, passed and answered like integers, and L2PFloatingPoint makes numbers of them to compute. Of the other floating-point types and of #other there are no values; they are named so that what is refused can be said, and sized so that variables of them have their place.
 "
 Class {
 	#name : 'L2PType',
@@ -61,7 +61,7 @@ L2PType >> isBoolean [
 
 { #category : 'testing' }
 L2PType >> isCarriedFloat [
-	"A floating-point type whose values are carried, as the integers their bits make."
+	"A floating-point type of which there are values: they are kept as the integers their bits make."
 
 	^ kind == #float or: [ kind == #double ]
 ]

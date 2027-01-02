@@ -6,6 +6,8 @@ I am the machine that translated functions run on. Every function of a translate
 - functionTable: selectors by function number. A function pointer is a function number, and an indirect call looks the selector up here.
 - dataBase: how far this machine's variables are from where the program was laid out. Only the methods of a program that can be placed read it (below); 0 otherwise.
 
+The floating point translated code computes with is in my superclass.
+
 Translated code reads these four instance variables by position, so their order must not change.
 
 My subclasses are created by L2PModuleCompiler, which also fills the class-side variables: the size of the linear memory, the bytes it starts with (only the range the globals are in, laid out and initialized; the rest is zeros and is not kept), the function table, and the selector of each function by its C name.
@@ -17,7 +19,7 @@ A program that can be placed (L2PModuleCompiler>>relativeData:) holds no address
 "
 Class {
 	#name : 'L2PMachine',
-	#superclass : 'Object',
+	#superclass : 'L2PFloatingPoint',
 	#instVars : [
 		'memory',
 		'stackPointer',
@@ -43,12 +45,6 @@ Class {
 	#category : 'LLVM2Pharo-Runtime',
 	#package : 'LLVM2Pharo-Runtime'
 }
-
-{ #category : 'initialization' }
-L2PMachine class >> initialize [
-
-	Zeros := ByteArray new: 4096
-]
 
 { #category : 'placing' }
 L2PMachine class >> canBePlaced [
@@ -137,6 +133,12 @@ L2PMachine class >> initialMemoryAddress [
 L2PMachine class >> initialMemoryAddress: anAddress [
 
 	initialMemoryAddress := anAddress
+]
+
+{ #category : 'initialization' }
+L2PMachine class >> initialize [
+
+	Zeros := ByteArray new: 4096
 ]
 
 { #category : 'accessing' }

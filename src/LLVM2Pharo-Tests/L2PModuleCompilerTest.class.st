@@ -25,7 +25,7 @@ L2PModuleCompilerTest >> testAFunctionStopsAtTheInstructionThatCannotBeTranslate
 		equals: #( 'twice_or_half' 'is_negative' 'seven_or_sign' 'sum_then_jump' 'count_down' ) asSet.
 	self
 		assert: (compiler reasonsFor: (compiler partlyTranslatedFunctions detect: [ :each | each name = 'twice_or_half' ]))
-		equals: #( 'the instruction fdiv' 'the instruction fptosi' 'the instruction sitofp' ).
+		equals: #( 'a load of fp128' 'fdiv on fp128' 'fptosi from fp128 to i32' 'sitofp from i32 to fp128' ).
 	"The paths without such an instruction work, also once the JIT has compiled the methods,
 	which it does with the stops in them."
 	20 timesRepeat: [
@@ -36,7 +36,7 @@ L2PModuleCompilerTest >> testAFunctionStopsAtTheInstructionThatCannotBeTranslate
 	"The others stop at the first one they get to: an instruction on its own, one that is the
 	argument of a call, and two that end a block, the second inside a loop."
 	stopsWith
-		value: 'twice_or_half got to what was not translated: the instruction sitofp'
+		value: 'twice_or_half got to what was not translated: sitofp from i32'
 		value: [ machine call: 'twice_or_half' withArguments: #( 21 1 ) ].
 	stopsWith
 		value: 'seven_or_sign got to what was not translated: a load of'
@@ -83,7 +83,7 @@ L2PModuleCompilerTest >> testCodeOutsideTheScopeIsReportedByNameAndPlace [
 		withExceptionDo: [ :error |
 			self assert: (error entries collect: [ :each | each value ]) asSet equals: #( 'scale' 'halve_twice' ) asSet.
 			self assert: (error counts inject: 0 into: [ :sum :each | sum + each value ]) equals: error entries size.
-			self assert: (error counts detect: [ :each | each key = 'the instruction fdiv' ]) value equals: 2.
+			self assert: (error counts detect: [ :each | each key = 'fdiv on fp128' ]) value equals: 2.
 			self assert: (error messageText includesSubstring: 'halve_twice') ]
 ]
 

@@ -1,5 +1,5 @@
 "
-I compare translated methods with a reference run. The same C file is compiled to WebAssembly and run by node (scripts/build-fixtures.sh), which writes down the result of every exported function for 1,000 generated inputs. I translate the bitcode of that C file and expect the same result for every one of those calls.
+I compare translated methods with a reference run. The same C file is compiled to WebAssembly and run by node (scripts/build-fixtures.sh), which writes down the result of every exported function for 1,000 generated inputs. The floating-point program is compiled for the processor that runs the tests instead, whose NaNs are the ones to expect, and gets 10,000. I translate the bitcode of that C file and expect the same result for every one of those calls.
 "
 Class {
 	#name : 'L2PReferenceTest',
@@ -151,9 +151,23 @@ L2PReferenceTest >> testBytesInMemory [
 ]
 
 { #category : 'tests' }
-L2PReferenceTest >> testFunctionPointers [
+L2PReferenceTest >> testFloatingPoint [
+	"Every instruction and intrinsic that computes with float and double answers, bit for bit,
+	what the processor of the machine that runs the tests answers (tests/c/floating.c)."
 
-	self assertSameAsReference: 'func_ptr'
+	| machine calls different |
+	self timeLimit: 10 minutes.
+	machine := (self class machineClassOf: 'floating') new.
+	calls := self class expectedCallsOf: 'floating'.
+	self assert: calls size >= 10000.
+	different := calls reject: [ :each |
+		             (machine call: each first withArguments: (each copyFrom: 2 to: each size - 1)) = each last ].
+	self
+		assert: different isEmpty
+		description: [
+			different size printString , ' calls differ from the processor, in '
+			, (different collect: [ :each | each first ]) asSet asSortedCollection asArray printString
+			, '; the first: ' , different first printString ]
 ]
 
 { #category : 'tests' }
@@ -163,6 +177,12 @@ L2PReferenceTest >> testFloatsAreCarried [
 
 	#( 'pass_wide' 'pass_narrow' 'wide_entry' 'narrow_entry' 'through_a_list' ) do: [ :each |
 		self assertSameAsReference: each in: 'carried' ]
+]
+
+{ #category : 'tests' }
+L2PReferenceTest >> testFunctionPointers [
+
+	self assertSameAsReference: 'func_ptr'
 ]
 
 { #category : 'tests' }
@@ -185,12 +205,6 @@ L2PReferenceTest >> testLoop [
 ]
 
 { #category : 'tests' }
-L2PReferenceTest >> testManyValuesAliveAtOnce [
-
-	self assertSameAsReference: 'crowd' in: 'control'
-]
-
-{ #category : 'tests' }
 L2PReferenceTest >> testManyConstants [
 	"With its small integers as literals the method would have more than the JIT takes."
 
@@ -203,10 +217,9 @@ L2PReferenceTest >> testManyConstants [
 ]
 
 { #category : 'tests' }
-L2PReferenceTest >> testMoreValuesThanOneArrayHolds [
-	"Several temp vectors, and jumps further than 32767 bytes."
+L2PReferenceTest >> testManyValuesAliveAtOnce [
 
-	self assertSameAsReference: 'thousand_values' in: 'control'
+	self assertSameAsReference: 'crowd' in: 'control'
 ]
 
 { #category : 'tests' }
@@ -216,15 +229,16 @@ L2PReferenceTest >> testMemmoveBitCountsAndCheckedArithmetic [
 ]
 
 { #category : 'tests' }
-L2PReferenceTest >> testMultiply64 [
+L2PReferenceTest >> testMoreValuesThanOneArrayHolds [
+	"Several temp vectors, and jumps further than 32767 bytes."
 
-	self assertSameAsReference: 'mul64'
+	self assertSameAsReference: 'thousand_values' in: 'control'
 ]
 
 { #category : 'tests' }
-L2PReferenceTest >> testOneHundredTwentyEightBitsAndReversedBits [
+L2PReferenceTest >> testMultiply64 [
 
-	self assertSameAsReference: 'rare' in: 'control'
+	self assertSameAsReference: 'mul64'
 ]
 
 { #category : 'tests' }
@@ -233,6 +247,12 @@ L2PReferenceTest >> testNarrowDistanceInATable [
 	8 bits wide. The placed program runs it in testAddressesFromABase."
 
 	self assertSameAsReference: 'narrow_places' in: 'control'
+]
+
+{ #category : 'tests' }
+L2PReferenceTest >> testOneHundredTwentyEightBitsAndReversedBits [
+
+	self assertSameAsReference: 'rare' in: 'control'
 ]
 
 { #category : 'tests' }
@@ -248,16 +268,16 @@ L2PReferenceTest >> testSectionBetweenBoundarySymbols [
 ]
 
 { #category : 'tests' }
+L2PReferenceTest >> testShiftsByAVariableAmount [
+
+	self assertSameAsReference: 'shifts' in: 'control'
+]
+
+{ #category : 'tests' }
 L2PReferenceTest >> testShiftsTheCompilerMovedInFrontOfTheirCondition [
 
 	self assertSameAsReference: 'shift_or_zero' in: 'control'.
 	self assertSameAsReference: 'wide_shift_or_zero' in: 'control'
-]
-
-{ #category : 'tests' }
-L2PReferenceTest >> testShiftsByAVariableAmount [
-
-	self assertSameAsReference: 'shifts' in: 'control'
 ]
 
 { #category : 'tests' }

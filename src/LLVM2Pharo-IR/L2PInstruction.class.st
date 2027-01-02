@@ -8,6 +8,7 @@ What my operands hold depends on my opcode:
 - phi: one value per incoming edge; `blocks` holds the matching predecessor blocks.
 - call: the arguments; `callee` is the called function or, for an indirect call, the value holding its address. When the called function is variadic, `fixedArgumentCount` says how many of the arguments are declared ones.
 - icmp: the two values; `predicate` is #eq #ne #ugt #uge #ult #ule #sgt #sge #slt #sle.
+- fcmp: the two values; `predicate` is #false #oeq #ogt #oge #olt #ole #one #ord #uno #ueq #ugt #uge #ult #ule #une #true, in the order of their numbers in LLVM.
 - load: the address. store: the value, then the address. `accessType` is the type read or written.
 - alloca: the element count; `accessType` is the element type.
 - getelementptr: the base address, then the indices. The reader has already turned the indices into bytes: `constantOffset` plus, for each pair in `scaledIndices`, value * scale.

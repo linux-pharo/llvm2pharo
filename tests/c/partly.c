@@ -5,9 +5,9 @@
  * counted apart from those that work as a whole.
  */
 
-volatile double divisor = 2.0;
+volatile long double divisor = 2.0;
 
-/* half == 0: integers only. Otherwise: floating point. */
+/* half == 0: integers only. Otherwise: floating point of 128 bits. */
 int twice_or_half(int x, int half)
 {
 	if (!half)

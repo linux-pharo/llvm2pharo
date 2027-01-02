@@ -283,6 +283,9 @@ L2PBitcodeReader >> fill: anInstruction from: aRef [
 		^ self ].
 	anInstruction operands: ((0 to: (llvm numOperands: aRef) - 1) collect: [ :index | self valueAt: (llvm operand: index of: aRef) ]) asArray.
 	opcode == #icmp ifTrue: [ anInstruction predicate: (PredicateNames at: (llvm icmpPredicate: aRef)) ].
+	opcode == #fcmp ifTrue: [
+		anInstruction predicate: (#( #false #oeq #ogt #oge #olt #ole #one #ord #uno #ueq #ugt #uge #ult #ule #une #true )
+				 at: (llvm fcmpPredicate: aRef) + 1) ].
 	opcode == #load ifTrue: [ anInstruction accessType: anInstruction type ].
 	opcode == #atomicrmw ifTrue: [
 		anInstruction

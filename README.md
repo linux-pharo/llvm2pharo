@@ -36,6 +36,19 @@ as it happens, including what does not work yet and what was tried and dropped.
   `bitreverse`, `unreachable`, inline assembly that is empty or only a
   comment, integers up to 64
   bits, globals initialized with integers, addresses and function pointers.
+- Floating point of 32 and 64 bits: `fadd fsub fmul fdiv frem fneg`, every
+  predicate of `fcmp`, the conversions to and from integers, `fpext fptrunc`,
+  and `llvm.fabs floor ceil sqrt trunc rint nearbyint round roundeven
+  copysign fma fmuladd minnum maxnum is.fpclass`. A value is kept as the
+  integer its bits make and becomes a Pharo Float only where something is
+  computed (`L2PFloatingPoint`). `tests/c/floating.c` is compared bit for bit
+  with the same C built for the processor that runs the tests, 10,000 calls a
+  function: the special values and every pair of them, then random ones. The
+  few results C and LLVM leave open (which of two zeros `fmin` answers, say)
+  are given one answer in that file. `llvm.fmuladd` rounds twice, and `llvm.fma`
+  once. Where LLVM has no result (`fptosi` of a value that does not fit) there
+  is the one aarch64 gives. There are no other rounding modes than to the
+  nearest, and no exception flags.
 - Values share method temporaries: a value has one only while it is alive.
   When more than about 40 are alive at once, the rest go to an array the
   method holds, up to 256 more.
@@ -87,8 +100,7 @@ as it happens, including what does not work yet and what was tried and dropped.
 - Or going on without it (`L2PModuleCompiler>>stubUnsupported:`, which the
   scripts that translate whole programs use): an instruction that cannot be
   translated becomes a stop in its place that names it, so the function
-  works on every path that does not get there. A C library's `printf` holds
-  floating-point code and still prints integers and strings. A function that
+  works on every path that does not get there. A function that
   cannot be translated as a whole stops when it is called. `scripts/report.sh`
   counts the three kinds apart: translated, translated in part, not
   translated.
@@ -99,11 +111,10 @@ as it happens, including what does not work yet and what was tried and dropped.
 
 **Does not work yet**
 
-- Arithmetic, comparisons and conversions of floating point (values of
-  `float` and `double` are loaded, stored, passed and returned, as the
-  integers their bits make; of `long double` not even that), vectors, loads
-  and stores of 128-bit integers, jumps to
-  the address of a label.
+- Vectors, loads and stores of 128-bit integers, jumps to the address of a
+  label, and floating point of any other width than 32 and 64 bits. For the
+  wasm32 triple a `long double` is 128 bits wide; compile with
+  `-Xclang -mlong-double-64`, C library included, to make it a `double`.
 - Running the Linux/Wasm kernel: its host does not exist, and 316 of its
   methods have more literals than the JIT of a released VM accepts (60).
   The kernel that runs is the one built for `arch/pharo`, in the
@@ -123,9 +134,9 @@ as it happens, including what does not work yet and what was tried and dropped.
 llvm2pharo implements what the Linux kernel needs: the LLVM instructions,
 intrinsics and types that a kernel built without an MMU, for one CPU, up to a
 small init, really contains. Everything else makes the tool stop and say what
-it met, in which function, and how often. Floating-point arithmetic, vectors, exception
-handling instructions and the C++ and Rust runtimes are not implemented, and
-nothing is added ahead of need.
+it met, in which function, and how often. Vectors, exception handling
+instructions and the C++ and Rust runtimes are not implemented, and nothing is
+added ahead of need.
 
 The entry point takes bitcode and nothing else. It does not know which
 language or compiler wrote the file, so other languages work when what they
@@ -143,7 +154,9 @@ See the decision [The scope is what Linux needs](https://github.com/linux-pharo/
   not from newer ones. The newest `libLLVM.so.<major>.1` found is used; set
   `LLVM2PHARO_LIBLLVM` to a file name or path to choose another.
 - clang with the `wasm32` target, `wasm-ld` and node, only to build the test
-  inputs and the reference run. The tool itself never calls a compiler.
+  inputs and the reference run; the reference for floating point also needs a C
+  library for the machine that runs the tests. The tool itself never calls a
+  compiler.
 
 Developed on Linux aarch64 with clang 21 and libLLVM 21 and 22.
 
@@ -202,7 +215,7 @@ translator reads 64 bits as two halves.
 | `src/LLVM2Pharo-MethodFile` | The writer of method files |
 | `src/LLVM2Pharo-Tests` | SUnit tests |
 | `tests/c` | C sources the tests are built from, and which functions to compare |
-| `tests/reference` | The reference run: the WebAssembly build of a test program, driven by node |
+| `tests/reference` | The reference runs: the WebAssembly build of a test program, driven by node, and for floating point the build for the processor that runs the tests |
 | `scripts` | One command per task: `get-vm.sh`, `get-image.sh`, `test.sh`, `listing.sh`, `census.sh` (count what bitcode files need), `compare.sh` (translate a program and compare it with a reference run), `report.sh` (translate a whole program without running it and print the numbers), `save.sh` (translate once and save an image that holds the program), `method-file-write.sh` (translate and write a method file), `get-minimal-image.sh` and `method-file-image.sh` (make an image that only runs the program in a method file), `method-file-compare.sh` (compare a program kept in an image with a reference run), `measure.sh`, `breakdown.sh` (what single operations cost), `jit-code.sh` (the machine code the JIT wrote), and `normalize.sh` (rewrite `src/` the way Pharo writes Tonel) |
 
 ## Documentation

@@ -51,17 +51,17 @@ L2PFunctionCompiler class >> keepExpressionsOnStack [
 	^ KeepExpressionsOnStack ifNil: [ true ]
 ]
 
+{ #category : 'settings' }
+L2PFunctionCompiler class >> keepExpressionsOnStack: aBoolean [
+
+	KeepExpressionsOnStack := aBoolean
+]
+
 { #category : 'accessing' }
 L2PFunctionCompiler class >> maxLiteralsOfTheJIT [
 	"Of the VM this project builds (MaxLiteralCountForCompile)."
 
 	^ 255
-]
-
-{ #category : 'settings' }
-L2PFunctionCompiler class >> keepExpressionsOnStack: aBoolean [
-
-	KeepExpressionsOnStack := aBoolean
 ]
 
 { #category : 'emitting - helpers' }
@@ -158,6 +158,23 @@ L2PFunctionCompiler >> compileOnce: aFunction for: aModuleCompiler [
 		  do: [ :error |
 			  self unsupported: 'a method the bytecode builder refuses (' , error messageText , ')'.
 			  nil ]
+]
+
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> convertFloating: anInstruction [
+	"fpext and fptrunc."
+
+	| source |
+	source := anInstruction operands first.
+	(source type isCarriedFloat and: [ anInstruction type isCarriedFloat ]) ifFalse: [
+		^ self unsupported: anInstruction opcode , ' from ' , source type printString , ' to ' , anInstruction type printString ].
+	builder pushReceiver.
+	self push: source.
+	builder
+		pushLiteral: source type bits;
+		pushLiteral: anInstruction type bits;
+		send: #floatConvert:from:to:.
+	self storeResultOf: anInstruction
 ]
 
 { #category : 'compiling' }
@@ -530,11 +547,136 @@ L2PFunctionCompiler >> emitExtractvalue: anInstruction [
 	self storeResultOf: anInstruction
 ]
 
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> emitFadd: anInstruction [
+
+	self floating: anInstruction send: #floatAdd:with:width:
+]
+
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> emitFcmp: anInstruction [
+
+	| operands |
+	operands := anInstruction operands.
+	(operands allSatisfy: [ :each | each type isCarriedFloat ]) ifFalse: [
+		^ self unsupported: 'fcmp on ' , operands first type printString ].
+	builder pushReceiver.
+	operands do: [ :each | self push: each ].
+	builder
+		pushLiteral: (#( #false #oeq #ogt #oge #olt #ole #one #ord #uno #ueq #ugt #uge #ult #ule #une #true ) indexOf: anInstruction predicate) - 1;
+		pushLiteral: operands first type bits;
+		send: #floatCompare:with:mask:width:.
+	self storeResultOf: anInstruction
+]
+
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> emitFdiv: anInstruction [
+
+	self floating: anInstruction send: #floatDivide:with:width:
+]
+
 { #category : 'emitting - memory' }
 L2PFunctionCompiler >> emitFence: anInstruction [
 	"A memory barrier orders memory accesses between CPUs. There is one CPU."
 
 	
+]
+
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> emitFloatingClass: anInstruction [
+	"llvm.is.fpclass: the second operand is the mask of classes, a constant."
+
+	| value |
+	value := anInstruction operands first.
+	value type isCarriedFloat ifFalse: [ ^ self unsupported: 'llvm.is.fpclass on ' , value type printString ].
+	builder pushReceiver.
+	self push: value.
+	self push: anInstruction operands second.
+	builder
+		pushLiteral: value type bits;
+		send: #floatClass:matches:width:.
+	self storeResultOf: anInstruction
+]
+
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> emitFloatingIntrinsic: anInstruction named: aName [
+	"Whether the intrinsic is one of the floating-point ones, which the machine computes.
+	llvm.fmuladd may be fused or not; it is not here, as in the code clang makes for the
+	wasm32 triple, whose processor has no fused instruction."
+
+	(aName beginsWith: 'llvm.is.fpclass.') ifTrue: [
+		self emitFloatingClass: anInstruction.
+		^ true ].
+	(aName beginsWith: 'llvm.fmuladd.') ifTrue: [
+		self emitFloatingMultiplyThenAdd: anInstruction.
+		^ true ].
+	#( 'llvm.fabs.' #floatAbs:width: 'llvm.sqrt.' #floatSqrt:width: 'llvm.floor.' #floatFloor:width: 'llvm.ceil.' #floatCeiling:width: 'llvm.trunc.' #floatTruncate:width: 'llvm.rint.' #floatRint:width: 'llvm.nearbyint.' #floatRint:width: 'llvm.roundeven.' #floatRint:width: 'llvm.round.' #floatRound:width: 'llvm.copysign.' #floatCopySign:with:width: 'llvm.minnum.' #floatMinimum:with:width: 'llvm.maxnum.' #floatMaximum:with:width: 'llvm.fma.' #floatFusedMultiply:with:add:width: )
+		pairsDo: [ :prefix :selector |
+			(aName beginsWith: prefix) ifTrue: [
+				(anInstruction operands allSatisfy: [ :each | each type isCarriedFloat ])
+					ifTrue: [ self floating: anInstruction send: selector ]
+					ifFalse: [ self unsupported: 'the intrinsic ' , aName ].
+				^ true ] ].
+	^ false
+]
+
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> emitFloatingMultiplyThenAdd: anInstruction [
+	"a * b + c, each rounded."
+
+	| operands |
+	operands := anInstruction operands.
+	(operands allSatisfy: [ :each | each type isCarriedFloat ]) ifFalse: [
+		^ self unsupported: 'llvm.fmuladd on ' , operands first type printString ].
+	builder
+		pushReceiver;
+		pushReceiver.
+	self push: operands first.
+	self push: operands second.
+	builder
+		pushLiteral: anInstruction type bits;
+		send: #floatMultiply:with:width:.
+	self push: operands third.
+	builder
+		pushLiteral: anInstruction type bits;
+		send: #floatAdd:with:width:.
+	self storeResultOf: anInstruction
+]
+
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> emitFmul: anInstruction [
+
+	self floating: anInstruction send: #floatMultiply:with:width:
+]
+
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> emitFneg: anInstruction [
+
+	self floating: anInstruction send: #floatNegate:width:
+]
+
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> emitFpext: anInstruction [
+
+	self convertFloating: anInstruction
+]
+
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> emitFptosi: anInstruction [
+
+	self integerFromFloating: anInstruction signed: true
+]
+
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> emitFptoui: anInstruction [
+
+	self integerFromFloating: anInstruction signed: false
+]
+
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> emitFptrunc: anInstruction [
+
+	self convertFloating: anInstruction
 ]
 
 { #category : 'emitting - arithmetic' }
@@ -543,6 +685,18 @@ L2PFunctionCompiler >> emitFreeze: anInstruction [
 
 	self push: anInstruction operands first.
 	self storeResultOf: anInstruction
+]
+
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> emitFrem: anInstruction [
+
+	self floating: anInstruction send: #floatRemainder:with:width:
+]
+
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> emitFsub: anInstruction [
+
+	self floating: anInstruction send: #floatSubtract:with:width:
 ]
 
 { #category : 'emitting - intrinsics' }
@@ -707,6 +861,7 @@ L2PFunctionCompiler >> emitIntrinsic: anInstruction [
 		 anySatisfy: [ :prefix | name beginsWith: prefix ]) ifTrue: [ ^ self ].
 	"Intrinsics of the architecture the bitcode was compiled for: left to the host."
 	(name beginsWith: 'llvm.wasm.') ifTrue: [ ^ self emitHostCall: name for: anInstruction ].
+	(self emitFloatingIntrinsic: anInstruction named: name) ifTrue: [ ^ self ].
 	#( 'llvm.va_start' #emitVariableArgumentsStart: 'llvm.fshr.' #emitFunnelShiftRight: 'llvm.stacksave' #emitStackSave: 'llvm.stackrestore' #emitStackRestore: 'llvm.va_copy' #emitVariableArgumentsCopy: 'llvm.returnaddress' #emitReturnAddress: 'llvm.ptrmask.' #emitPointerMask: 'llvm.ucmp.' #emitUnsignedThreeWayComparison: 'llvm.scmp.' #emitSignedThreeWayComparison: 'llvm.bitreverse.' #emitBitReverse: 'llvm.ctpop.' #emitPopulationCount: 'llvm.ctlz.' #emitCountLeadingZeros: 'llvm.cttz.' #emitCountTrailingZeros: 'llvm.uadd.sat.' #emitSaturatingAddition: 'llvm.sadd.with.overflow.' #emitSignedAdditionWithOverflow: 'llvm.smul.with.overflow.' #emitSignedMultiplicationWithOverflow: 'llvm.memmove.' #emitMemoryMove: 'llvm.smin.' #emitSignedMinimum: 'llvm.smax.' #emitSignedMaximum: 'llvm.umin.' #emitUnsignedMinimum: 'llvm.umax.' #emitUnsignedMaximum: 'llvm.abs.' #emitAbsolute: 'llvm.usub.sat.' #emitSaturatingSubtraction: 'llvm.ssub.with.overflow.' #emitSignedSubtractionWithOverflow: 'llvm.uadd.with.overflow.' #emitUnsignedAdditionWithOverflow: 'llvm.umul.with.overflow.' #emitUnsignedMultiplicationWithOverflow: 'llvm.memcpy.' #emitMemoryCopy: 'llvm.memset.' #emitMemoryFill: 'llvm.bswap.' #emitByteSwap: 'llvm.fshl.' #emitFunnelShiftLeft: )
 		pairsDo: [ :prefix :selector |
 			(name beginsWith: prefix) ifTrue: [
@@ -1100,6 +1255,12 @@ L2PFunctionCompiler >> emitSignedThreeWayComparison: anInstruction [
 	self storeResultOf: anInstruction
 ]
 
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> emitSitofp: anInstruction [
+
+	self floatingFromInteger: anInstruction signed: true
+]
+
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitSrem: anInstruction [
 	"The C remainder has the sign of the dividend: rem:, not \\\\."
@@ -1247,6 +1408,12 @@ L2PFunctionCompiler >> emitTrunc: anInstruction [
 L2PFunctionCompiler >> emitUdiv: anInstruction [
 
 	self unsignedBinary: anInstruction send: #//
+]
+
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> emitUitofp: anInstruction [
+
+	self floatingFromInteger: anInstruction signed: false
 ]
 
 { #category : 'emitting - control' }
@@ -1405,6 +1572,55 @@ L2PFunctionCompiler >> emitZext: anInstruction [
 	self storeResultOf: anInstruction
 ]
 
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> floating: anInstruction send: aSelector [
+	"An operation of one type: the operands and the result have the same width."
+
+	^ self floating: anInstruction send: aSelector of: anInstruction operands
+]
+
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> floating: anInstruction send: aSelector of: operands [
+	"Send the machine a floating-point message: the operands as the bits they are kept as,
+	then their width."
+
+	(operands allSatisfy: [ :each | each type isCarriedFloat ]) ifFalse: [
+		^ self unsupported: anInstruction opcode , ' on ' , operands first type printString ].
+	builder pushReceiver.
+	operands do: [ :each | self push: each ].
+	builder
+		pushLiteral: operands first type bits;
+		send: aSelector.
+	self storeResultOf: anInstruction
+]
+
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> floatingFromInteger: anInstruction signed: isSigned [
+	"An i1 is a Boolean here, and true read as signed is -1."
+
+	| source |
+	source := anInstruction operands first.
+	(anInstruction type isCarriedFloat and: [ source type isBoolean or: [ self isPlainInteger: source type ] ]) ifFalse: [
+		^ self unsupported: anInstruction opcode , ' from ' , source type printString , ' to ' , anInstruction type printString ].
+	builder pushReceiver.
+	source type isBoolean
+		ifTrue: [
+			self push: source.
+			builder send: #asBit.
+			isSigned ifTrue: [
+				builder
+					pushLiteral: -1;
+					send: #* ] ]
+		ifFalse: [
+			isSigned
+				ifTrue: [ self pushSigned: source ]
+				ifFalse: [ self pushUnsigned: source ] ].
+	builder
+		pushLiteral: anInstruction type bits;
+		send: #floatFromInteger:width:.
+	self storeResultOf: anInstruction
+]
+
 { #category : 'emitting - helpers' }
 L2PFunctionCompiler >> halfOf: aType [
 	"The value of the sign bit: 2^(N-1)."
@@ -1423,6 +1639,23 @@ L2PFunctionCompiler >> initialize [
 	order := IdentityDictionary new.
 	plan := L2PStackPlan new.
 	overflowTemps := IdentityDictionary new
+]
+
+{ #category : 'emitting - floating point' }
+L2PFunctionCompiler >> integerFromFloating: anInstruction signed: isSigned [
+
+	| source |
+	source := anInstruction operands first.
+	(source type isCarriedFloat and: [ (self isPlainInteger: anInstruction type) ]) ifFalse: [
+		^ self unsupported: anInstruction opcode , ' from ' , source type printString , ' to ' , anInstruction type printString ].
+	builder pushReceiver.
+	self push: source.
+	builder
+		pushLiteral: source type bits;
+		pushLiteral: anInstruction type bits;
+		pushLiteral: isSigned;
+		send: #integerFromFloat:width:bits:signed:.
+	self storeResultOf: anInstruction
 ]
 
 { #category : 'emitting - helpers' }
@@ -1492,6 +1725,14 @@ L2PFunctionCompiler >> maxDirectTemps [
 	^ 40
 ]
 
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> maxStoresToClear [
+	"64 bytes. One send to the machine and one copy take as long as ten stores, and a store
+	is nine bytes of a method that the JIT refuses when it grows too large."
+
+	^ 8
+]
+
 { #category : 'compiling' }
 L2PFunctionCompiler >> maxTempVectors [
 	"Each is a temporary less for the values the code names most often."
@@ -1504,14 +1745,6 @@ L2PFunctionCompiler >> maxTempsPerVector [
 	"The bytecode that makes the Array of a temp vector says its size in seven bits."
 
 	^ 127
-]
-
-{ #category : 'emitting - intrinsics' }
-L2PFunctionCompiler >> maxStoresToClear [
-	"64 bytes. One send to the machine and one copy take as long as ten stores, and a store
-	is nine bytes of a method that the JIT refuses when it grows too large."
-
-	^ 8
 ]
 
 { #category : 'compiling' }
