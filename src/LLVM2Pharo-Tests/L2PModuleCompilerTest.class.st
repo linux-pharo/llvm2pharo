@@ -200,6 +200,59 @@ L2PModuleCompilerTest >> testTemporariesAreNumberedByUse [
 ]
 
 { #category : 'tests' }
+L2PModuleCompilerTest >> testThreadsHaveTheirOwnVariables [
+	"Two threads in one memory: each gets a copy of what the thread-local variables start
+	with, right below its thread pointer, as a C library makes it. A program whose data is
+	placed when it starts does the same, and the address in the copy is the placed one."
+
+	{ false. true } do: [ :placed |
+		| machineClass machine start size alignment room pointers results |
+		machineClass := L2PModuleCompiler new
+			                relativeData: placed;
+			                compile: (L2PBitcodeReader readFile: (L2PFixtures bitcodeNamed: 'threads')).
+		machine := placed
+			           ifTrue: [ machineClass newAt: 16r20000 ]
+			           ifFalse: [ machineClass new ].
+		start := machine call: 'template_start'.
+		size := machine call: 'template_size'.
+		alignment := machine call: 'template_alignment'.
+		self assert: alignment equals: 64.
+		self assert: start \\ alignment equals: 0.
+		room := size + alignment - 1 // alignment * alignment.
+		pointers := #( 16r40000 16r42000 ).
+		pointers do: [ :each |
+			machine memory
+				replaceFrom: each - room + 1
+				to: each - room + size
+				with: machine memory
+				startingAt: start + 1 ].
+		results := #( 1 2 1 1 2 1 ) collect: [ :thread |
+			           machine threadPointer: (pointers at: thread).
+			           machine call: 'count' withArguments: { thread } ].
+		self assert: results equals: #( 6001 6002 7003 8004 7005 9006 ).
+		self assert: (#( 1 2 ) collect: [ :thread |
+				 machine threadPointer: (pointers at: thread).
+				 self assert: (machine call: 'address_of_mixed') \\ 64 equals: 0.
+				 self assert: ((machine call: 'address_of_calls') between: (pointers at: thread) - room and: (pointers at: thread) - 4).
+				 { (machine call: 'sum' withArguments: { thread }). (machine call: 'mixed') } ]) equals: { { 4. 7 + (4 * (1 + $s asInteger)) }. { 4. 7 + (2 * (1 + $s asInteger)) } } ]
+]
+
+{ #category : 'tests' }
+L2PModuleCompilerTest >> testAtomicOperationsThatChoose [
+
+	| machine minus |
+	machine := (L2PModuleCompiler new compile: (L2PBitcodeReader readFile: (L2PFixtures bitcodeNamed: 'threads'))) new.
+	minus := 16rFFFFFFFF.
+	{
+		{ 'signed_max'. 3. minus. 3 }. { 'signed_max'. minus. 3. 3 }.
+		{ 'signed_min'. 3. minus. minus }. { 'signed_min'. minus. 3. minus }.
+		{ 'unsigned_max'. 3. minus. minus }. { 'unsigned_max'. minus. 3. minus }.
+		{ 'unsigned_min'. 3. minus. 3 }. { 'unsigned_min'. minus. 3. 3 }.
+		{ 'unsigned_min'. 7. 7. 7 } } do: [ :each |
+		self assert: (machine call: each first withArguments: { each second. each third }) equals: each fourth ]
+]
+
+{ #category : 'tests' }
 L2PModuleCompilerTest >> testTheClassKeepsOnlyTheBytesOfTheGlobals [
 
 	| machineClass memory |

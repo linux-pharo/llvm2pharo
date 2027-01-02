@@ -5,10 +5,11 @@ I am the machine that translated functions run on. Every function of a translate
 - stackPointer: the top of the C stack inside the linear memory. It grows downwards from the end. Only objects whose address is taken live there; everything else is in method temporaries.
 - functionTable: selectors by function number. A function pointer is a function number, and an indirect call looks the selector up here.
 - dataBase: how far this machine's variables are from where the program was laid out. Only the methods of a program that can be placed read it (below); 0 otherwise.
+- threadPointer: the address that the thread-local variables of the thread I run lie below (L2PModuleCompiler>>threadOffsetOf:). nil until whoever starts the thread sets it.
 
 The floating point translated code computes with is in my superclass.
 
-Translated code reads these four instance variables by position, so their order must not change.
+Translated code reads these five instance variables by position, so their order must not change.
 
 My subclasses are created by L2PModuleCompiler, which also fills the class-side variables: the size of the linear memory, the bytes it starts with (only the range the globals are in, laid out and initialized; the rest is zeros and is not kept), the function table, and the selector of each function by its C name.
 
@@ -24,7 +25,8 @@ Class {
 		'memory',
 		'stackPointer',
 		'functionTable',
-		'dataBase'
+		'dataBase',
+		'threadPointer'
 	],
 	#classVars : [
 		'Zeros'
@@ -395,6 +397,19 @@ L2PMachine >> setMemory: aByteArray dataAt: anAddress [
 L2PMachine >> stackPointer [
 
 	^ stackPointer
+]
+
+{ #category : 'accessing' }
+L2PMachine >> threadPointer [
+
+	^ threadPointer
+]
+
+{ #category : 'accessing' }
+L2PMachine >> threadPointer: anAddress [
+	"The thread-local variables of the thread I run end at anAddress."
+
+	threadPointer := anAddress
 ]
 
 { #category : 'calling' }

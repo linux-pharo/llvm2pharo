@@ -1,5 +1,5 @@
 "
-I am a global variable. As an operand I stand for my address. My initializer is a constant, or nil when I am only declared.
+I am a global variable. As an operand I stand for my address. My initializer is a constant, or nil when I am only declared. When I am thread-local, every thread has a variable of its own, and my initializer is what each starts with.
 "
 Class {
 	#name : 'L2PGlobal',
@@ -9,7 +9,8 @@ Class {
 		'initializer',
 		'alignment',
 		'isConstant',
-		'section'
+		'section',
+		'isThreadLocal'
 	],
 	#category : 'LLVM2Pharo-IR',
 	#package : 'LLVM2Pharo-IR'
@@ -61,6 +62,18 @@ L2PGlobal >> isDeclaration [
 L2PGlobal >> isGlobal [
 
 	^ true
+]
+
+{ #category : 'testing' }
+L2PGlobal >> isThreadLocal [
+
+	^ isThreadLocal == true
+]
+
+{ #category : 'accessing' }
+L2PGlobal >> isThreadLocal: aBoolean [
+
+	isThreadLocal := aBoolean
 ]
 
 { #category : 'printing' }

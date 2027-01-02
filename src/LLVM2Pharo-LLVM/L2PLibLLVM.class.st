@@ -377,6 +377,12 @@ L2PLibLLVM >> isFunctionVarArg: aFunctionType [
 ]
 
 { #category : 'values' }
+L2PLibLLVM >> isThreadLocal: aGlobal [
+
+	^ self ffiCall: #( int LLVMIsThreadLocal ( ulong aGlobal ) )
+]
+
+{ #category : 'values' }
 L2PLibLLVM >> isGlobalConstant: aGlobal [
 
 	^ self ffiCall: #( int LLVMIsGlobalConstant ( ulong aGlobal ) )

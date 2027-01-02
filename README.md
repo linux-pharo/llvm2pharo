@@ -49,6 +49,10 @@ as it happens, including what does not work yet and what was tried and dropped.
   once. Where LLVM has no result (`fptosi` of a value that does not fit) there
   is the one aarch64 gives. There are no other rounding modes than to the
   nearest, and no exception flags.
+- Thread-local variables: each is at a fixed distance below the machine's
+  `threadPointer`. Whoever starts a thread gives it a copy of what lies between
+  `__tls_start` and `__tls_end`, two symbols that the translator defines
+  (`L2PModuleCompiler`).
 - Values share method temporaries: a value has one only while it is alive.
   When more than about 40 are alive at once, the rest go to an array the
   method holds, up to 256 more.

@@ -338,7 +338,9 @@ L2PFunctionCompiler >> emitAtomicrmw: anInstruction [
 	"Read, compute, write back, answer what was read. With one CPU this is atomic as long as
 	nothing else can run in between, and nothing can: the VM looks for other work at message
 	sends that enter a method and at backward jumps, and the code here is primitives and
-	arithmetic on small integers. (Arithmetic on values beyond 2^60 does enter methods.)"
+	arithmetic on small integers. (Arithmetic on values beyond 2^60 does enter methods.)
+	The four that choose the larger or the smaller write only when that is the new value:
+	max: is a method, which would be a place where something else can run."
 
 	| type pointer value operation |
 	type := anInstruction accessType.
@@ -353,6 +355,18 @@ L2PFunctionCompiler >> emitAtomicrmw: anInstruction [
 		^ self unsupported: 'atomicrmw ' , operation , ' on ' , type printString ].
 	self pushLoadOf: type at: pointer.
 	self storeResultOf: anInstruction.
+	(#( #max #min #umax #umin ) includes: operation) ifTrue: [
+		(#( #umax #umin ) includes: operation)
+			ifTrue: [
+				self pushTempOf: anInstruction.
+				self push: value ]
+			ifFalse: [
+				self pushSigned: anInstruction.
+				self pushSigned: value ].
+		builder send: ((#( #max #umax ) includes: operation)
+				 ifTrue: [ #< ]
+				 ifFalse: [ #> ]).
+		^ self emitIf: [ self storeOf: type at: pointer value: [ self push: value ] ] else: nil ].
 	self storeOf: type at: pointer value: [
 		operation == #xchg ifTrue: [ self push: value ].
 		(#( #add #sub #and #nand #or #xor ) includes: operation) ifTrue: [
@@ -364,16 +378,7 @@ L2PFunctionCompiler >> emitAtomicrmw: anInstruction [
 			operation == #nand ifTrue: [
 				builder
 					pushLiteral: ((self isWide: type) ifTrue: [ -1 ] ifFalse: [ type mask ]);
-					send: #bitXor: ] ].
-		(#( #umax #umin ) includes: operation) ifTrue: [
-			self pushTempOf: anInstruction.
-			self push: value.
-			builder send: (operation == #umax ifTrue: [ #max: ] ifFalse: [ #min: ]) ].
-		(#( #max #min ) includes: operation) ifTrue: [
-			self pushSigned: anInstruction.
-			self pushSigned: value.
-			builder send: (operation == #max ifTrue: [ #max: ] ifFalse: [ #min: ]).
-			self wrapSignedTo: type ] ]
+					send: #bitXor: ] ] ]
 ]
 
 { #category : 'emitting - intrinsics' }
@@ -862,7 +867,7 @@ L2PFunctionCompiler >> emitIntrinsic: anInstruction [
 	"Intrinsics of the architecture the bitcode was compiled for: left to the host."
 	(name beginsWith: 'llvm.wasm.') ifTrue: [ ^ self emitHostCall: name for: anInstruction ].
 	(self emitFloatingIntrinsic: anInstruction named: name) ifTrue: [ ^ self ].
-	#( 'llvm.va_start' #emitVariableArgumentsStart: 'llvm.fshr.' #emitFunnelShiftRight: 'llvm.stacksave' #emitStackSave: 'llvm.stackrestore' #emitStackRestore: 'llvm.va_copy' #emitVariableArgumentsCopy: 'llvm.returnaddress' #emitReturnAddress: 'llvm.ptrmask.' #emitPointerMask: 'llvm.ucmp.' #emitUnsignedThreeWayComparison: 'llvm.scmp.' #emitSignedThreeWayComparison: 'llvm.bitreverse.' #emitBitReverse: 'llvm.ctpop.' #emitPopulationCount: 'llvm.ctlz.' #emitCountLeadingZeros: 'llvm.cttz.' #emitCountTrailingZeros: 'llvm.uadd.sat.' #emitSaturatingAddition: 'llvm.sadd.with.overflow.' #emitSignedAdditionWithOverflow: 'llvm.smul.with.overflow.' #emitSignedMultiplicationWithOverflow: 'llvm.memmove.' #emitMemoryMove: 'llvm.smin.' #emitSignedMinimum: 'llvm.smax.' #emitSignedMaximum: 'llvm.umin.' #emitUnsignedMinimum: 'llvm.umax.' #emitUnsignedMaximum: 'llvm.abs.' #emitAbsolute: 'llvm.usub.sat.' #emitSaturatingSubtraction: 'llvm.ssub.with.overflow.' #emitSignedSubtractionWithOverflow: 'llvm.uadd.with.overflow.' #emitUnsignedAdditionWithOverflow: 'llvm.umul.with.overflow.' #emitUnsignedMultiplicationWithOverflow: 'llvm.memcpy.' #emitMemoryCopy: 'llvm.memset.' #emitMemoryFill: 'llvm.bswap.' #emitByteSwap: 'llvm.fshl.' #emitFunnelShiftLeft: )
+	#( 'llvm.va_start' #emitVariableArgumentsStart: 'llvm.fshr.' #emitFunnelShiftRight: 'llvm.threadlocal.address.' #emitThreadLocalAddress: 'llvm.stacksave' #emitStackSave: 'llvm.stackrestore' #emitStackRestore: 'llvm.va_copy' #emitVariableArgumentsCopy: 'llvm.returnaddress' #emitReturnAddress: 'llvm.ptrmask.' #emitPointerMask: 'llvm.ucmp.' #emitUnsignedThreeWayComparison: 'llvm.scmp.' #emitSignedThreeWayComparison: 'llvm.bitreverse.' #emitBitReverse: 'llvm.ctpop.' #emitPopulationCount: 'llvm.ctlz.' #emitCountLeadingZeros: 'llvm.cttz.' #emitCountTrailingZeros: 'llvm.uadd.sat.' #emitSaturatingAddition: 'llvm.sadd.with.overflow.' #emitSignedAdditionWithOverflow: 'llvm.smul.with.overflow.' #emitSignedMultiplicationWithOverflow: 'llvm.memmove.' #emitMemoryMove: 'llvm.smin.' #emitSignedMinimum: 'llvm.smax.' #emitSignedMaximum: 'llvm.umin.' #emitUnsignedMinimum: 'llvm.umax.' #emitUnsignedMaximum: 'llvm.abs.' #emitAbsolute: 'llvm.usub.sat.' #emitSaturatingSubtraction: 'llvm.ssub.with.overflow.' #emitSignedSubtractionWithOverflow: 'llvm.uadd.with.overflow.' #emitUnsignedAdditionWithOverflow: 'llvm.umul.with.overflow.' #emitUnsignedMultiplicationWithOverflow: 'llvm.memcpy.' #emitMemoryCopy: 'llvm.memset.' #emitMemoryFill: 'llvm.bswap.' #emitByteSwap: 'llvm.fshl.' #emitFunnelShiftLeft: )
 		pairsDo: [ :prefix :selector |
 			(name beginsWith: prefix) ifTrue: [
 				^ (anInstruction operands allSatisfy: [ :each |
@@ -1465,6 +1470,14 @@ L2PFunctionCompiler >> emitUnsignedThreeWayComparison: anInstruction [
 	self storeResultOf: anInstruction
 ]
 
+{ #category : 'emitting - intrinsics' }
+L2PFunctionCompiler >> emitThreadLocalAddress: anInstruction [
+	"llvm.threadlocal.address(variable): where the running thread has its own copy."
+
+	self push: anInstruction operands first.
+	self storeResultOf: anInstruction
+]
+
 { #category : 'emitting - arithmetic' }
 L2PFunctionCompiler >> emitUrem: anInstruction [
 
@@ -1845,6 +1858,7 @@ L2PFunctionCompiler >> push: aValue [
 		^ builder pushLiteral: (aValue type isBoolean
 				   ifTrue: [ false ]
 				   ifFalse: [ 0 ]) ].
+	(linker threadLocalIn: aValue) ifTrue: [ ^ self pushThreadLocal: aValue ].
 	linker relativeData ifTrue: [ ^ self pushPlaced: aValue ].
 	builder pushLiteral: (linker addressOf: aValue)
 ]
@@ -1977,6 +1991,18 @@ L2PFunctionCompiler >> pushSigned: aValue [
 	builder
 		pushLiteral: (self halfOf: type);
 		send: #-
+]
+
+{ #category : 'emitting - helpers' }
+L2PFunctionCompiler >> pushThreadLocal: aValue [
+	"Push the address of the running thread's own copy of a thread-local variable: the
+	machine's threadPointer, its fifth variable, plus the distance from there, which is the
+	same for every thread and negative (L2PModuleCompiler>>threadOffsetOf:)."
+
+	builder
+		pushInstVar: 5;
+		pushLiteral: (linker threadOffsetOf: aValue);
+		send: #+
 ]
 
 { #category : 'emitting - helpers' }

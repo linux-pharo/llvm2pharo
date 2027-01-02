@@ -9,6 +9,8 @@ Where the numbers and the addresses start can be chosen (firstFunctionNumber:, f
 
 With relativeData: true the methods hold no address of a global. They add the machine's dataBase to the address the global was laid out at, and the class lists the words of the initial memory that hold such addresses, so that the globals can be placed anywhere, and differently for every machine (L2PMachine class>>placeDataIn:at:). A program that has its memory to itself, like a kernel, does not need that and is translated without.
 
+Thread-local variables are laid out together, after the others. What is written there is what every thread's copy starts with; whoever starts a thread (the C library) copies it to just below the address that becomes the machine's threadPointer. A program finds it by three symbols that it declares as external variables: __tls_start and __tls_end are the addresses where it begins and ends, and the address of __tls_align is not an address but the alignment the copies need.
+
 When the module uses something that is not supported, I do not stop at the first case. I translate everything, collect each case with the function it was met in, and then signal one L2PUnsupported that lists them all with their counts.
 
 	machineClass := L2PModuleCompiler new compile: (L2PBitcodeReader readFile: 'build/c/basics.bc').
@@ -40,7 +42,10 @@ Class {
 		'currentStops',
 		'relativeData',
 		'dataRelocations',
-		'unplacedGlobals'
+		'unplacedGlobals',
+		'threadDataStart',
+		'threadDataEnd',
+		'threadDataAlignment'
 	],
 	#category : 'LLVM2Pharo-Compiler',
 	#package : 'LLVM2Pharo-Compiler'
@@ -297,7 +302,7 @@ L2PModuleCompiler >> layOutGlobals [
 				ifNotNil: [ :global | addresses at: global put: next ] ].
 		rule key == #sec ifTrue: [
 			module globals do: [ :each |
-				(each isDeclaration not and: [ (addresses includesKey: each) not and: [ rule value match: each section ] ])
+				((each isDeclaration or: [ each isThreadLocal ]) not and: [ (addresses includesKey: each) not and: [ rule value match: each section ] ])
 					ifTrue: [ place value: each ] ] ] ].
 	layoutRules do: [ :rule |
 		rule key == #alias ifTrue: [
@@ -308,15 +313,53 @@ L2PModuleCompiler >> layOutGlobals [
 		(addresses includesKey: each) ifFalse: [
 			each isDeclaration
 				ifTrue: [
-					self noteUnsupported: 'the external global @' , each name in: 'the module'.
-					unplacedGlobals add: each.
-					addresses at: each put: 0 ]
-				ifFalse: [ place value: each ] ] ].
+					(self threadDataSymbols includes: each name) ifFalse: [
+						self noteUnsupported: 'the external global @' , each name in: 'the module'.
+						unplacedGlobals add: each.
+						addresses at: each put: 0 ] ]
+				ifFalse: [ each isThreadLocal ifFalse: [ place value: each ] ] ] ].
+	self layOutThreadLocalsWith: place.
 	"Leave at least as much room for the stack and the heap as the globals take. Globals that
 	are placed later are counted from where a memory begins: the address they are laid out
 	at may be one that no memory has."
 	[ (relativeData ifTrue: [ next - self firstDataAddress ] ifFalse: [ next ]) > (memorySize // 2) ] whileTrue: [
 		memorySize := memorySize * 2 ]
+]
+
+{ #category : 'linking' }
+L2PModuleCompiler >> layOutThreadLocalsWith: aBlock [
+	"Lay out what each thread's copies of the thread-local variables start with, in one
+	piece, with aBlock, which gives a global the next address. Then give the symbols for it
+	their values (see my class comment). Without thread-local variables it is empty. The
+	first one is one with the largest alignment, so that the piece begins at a multiple of
+	it and the distances in it are those in a copy."
+
+	| locals |
+	locals := module globals select: [ :each | each isThreadLocal and: [ each isDeclaration not ] ].
+	threadDataStart := threadDataEnd := self firstDataAddress.
+	threadDataAlignment := locals inject: 1 into: [ :most :each | most max: each alignment ].
+	locals ifNotEmpty: [
+		locals := (locals select: [ :each | each alignment = threadDataAlignment ])
+		          , (locals select: [ :each | each alignment < threadDataAlignment ]).
+		locals do: aBlock.
+		threadDataStart := addresses at: locals first.
+		threadDataEnd := (addresses at: locals last) + locals last valueType byteSize ].
+	module globals do: [ :each |
+		(each isDeclaration and: [ self threadDataSymbols includes: each name ]) ifTrue: [
+			addresses at: each put: (each name caseOf: {
+					 ([ '__tls_start' ] -> [ threadDataStart ]).
+					 ([ '__tls_end' ] -> [ threadDataEnd ]).
+					 ([ '__tls_align' ] -> [
+						 unplacedGlobals add: each.
+						 threadDataAlignment ]) }) ] ]
+]
+
+{ #category : 'linking' }
+L2PModuleCompiler >> threadDataSymbols [
+	"The external variables that stand for the borders and the alignment of the
+	thread-local variables."
+
+	^ #( '__tls_start' '__tls_end' '__tls_align' )
 ]
 
 { #category : 'accessing' }
@@ -555,6 +598,26 @@ L2PModuleCompiler >> unsupportedEntries [
 	"Everything met that is not supported: associations what -> where."
 
 	^ unsupported
+]
+
+{ #category : 'linking' }
+L2PModuleCompiler >> threadLocalIn: aValue [
+	"Whether aValue, a constant address, is one of a thread-local variable or of a place in it."
+
+	(aValue isKindOf: L2PConstantOffset) ifTrue: [ ^ self threadLocalIn: aValue base ].
+	^ aValue isGlobal and: [ aValue isThreadLocal ]
+]
+
+{ #category : 'linking' }
+L2PModuleCompiler >> threadOffsetOf: aValue [
+	"The distance from a thread's threadPointer to its copy of a thread-local variable, or
+	to a place in it. The copies are right below the threadPointer, in the order they are
+	laid out in and as far apart, with the size of all rounded up to their alignment: what
+	the ELF documents call variant II, and what C libraries do on many machines."
+
+	| size |
+	size := threadDataEnd - threadDataStart + threadDataAlignment - 1 // threadDataAlignment * threadDataAlignment.
+	^ (self offsetOf: aValue) - threadDataStart - size
 ]
 
 { #category : 'linking' }

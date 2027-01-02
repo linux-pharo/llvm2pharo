@@ -213,7 +213,8 @@ L2PBitcodeReader >> declareGlobal: aRef [
 		type: (self typeAt: (llvm typeOf: aRef));
 		valueType: (self typeAt: (llvm globalValueType: aRef));
 		section: (llvm sectionOf: aRef);
-		isConstant: (llvm isGlobalConstant: aRef) ~= 0.
+		isConstant: (llvm isGlobalConstant: aRef) ~= 0;
+		isThreadLocal: (llvm isThreadLocal: aRef) ~= 0.
 	alignment := llvm alignmentOf: aRef.
 	global alignment: (alignment = 0
 			 ifTrue: [ global valueType alignment ]
