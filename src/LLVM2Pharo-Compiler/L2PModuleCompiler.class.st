@@ -11,6 +11,8 @@ With relativeData: true the methods hold no address of a global. They add the ma
 
 Thread-local variables are laid out together, after the others. What is written there is what every thread's copy starts with; whoever starts a thread (the C library) copies it to just below the address that becomes the machine's threadPointer. A program finds it by three symbols that it declares as external variables: __tls_start and __tls_end are the addresses where it begins and ends, and the address of __tls_align is not an address but the alignment the copies need.
 
+Functions marked as constructors and destructors reach a module as lists (llvm.global_ctors, llvm.global_dtors). I write their numbers, in the order of their priorities, to two tables that a program finds by symbols it declares, as a linker does: __init_array_start and __init_array_end, __fini_array_start and __fini_array_end. Calling them is the C library's work.
+
 When the module uses something that is not supported, I do not stop at the first case. I translate everything, collect each case with the function it was met in, and then signal one L2PUnsupported that lists them all with their counts.
 
 	machineClass := L2PModuleCompiler new compile: (L2PBitcodeReader readFile: 'build/c/basics.bc').
@@ -45,7 +47,8 @@ Class {
 		'unplacedGlobals',
 		'threadDataStart',
 		'threadDataEnd',
-		'threadDataAlignment'
+		'threadDataAlignment',
+		'functionArrays'
 	],
 	#category : 'LLVM2Pharo-Compiler',
 	#package : 'LLVM2Pharo-Compiler'
@@ -123,6 +126,9 @@ L2PModuleCompiler >> buildMemory [
 	dataRelocations := OrderedCollection new.
 	module globals do: [ :each |
 		each isDeclaration ifFalse: [ self write: each initializer at: (addresses at: each) - base into: memory ] ].
+	functionArrays do: [ :each |
+		each value doWithIndex: [ :function :index |
+			memory uint32AtOffset: each key - base + (index - 1 * 4) put: (self addressOf: function) ] ].
 	^ memory
 ]
 
@@ -264,6 +270,7 @@ L2PModuleCompiler >> initialize [
 	partlyTranslatedFunctions := OrderedCollection new.
 	reasons := IdentityDictionary new.
 	relativeData := false.
+	functionArrays := OrderedCollection new.
 	unplacedGlobals := IdentitySet new.
 	selectorBases := Set new
 ]
@@ -313,17 +320,57 @@ L2PModuleCompiler >> layOutGlobals [
 		(addresses includesKey: each) ifFalse: [
 			each isDeclaration
 				ifTrue: [
-					(self threadDataSymbols includes: each name) ifFalse: [
+					((self threadDataSymbols includes: each name) or: [ self functionArraySymbols includes: each name ]) ifFalse: [
 						self noteUnsupported: 'the external global @' , each name in: 'the module'.
 						unplacedGlobals add: each.
 						addresses at: each put: 0 ] ]
 				ifFalse: [ each isThreadLocal ifFalse: [ place value: each ] ] ] ].
 	self layOutThreadLocalsWith: place.
+	#( '__init_array' 'llvm.global_ctors' '__fini_array' 'llvm.global_dtors' ) pairsDo: [ :symbol :list |
+		next := self layOutFunctionArray: symbol listedIn: list from: next ].
 	"Leave at least as much room for the stack and the heap as the globals take. Globals that
 	are placed later are counted from where a memory begins: the address they are laid out
 	at may be one that no memory has."
 	[ (relativeData ifTrue: [ next - self firstDataAddress ] ifFalse: [ next ]) > (memorySize // 2) ] whileTrue: [
 		memorySize := memorySize * 2 ]
+]
+
+{ #category : 'linking' }
+L2PModuleCompiler >> functionArraySymbols [
+	"The external variables that stand for the ends of the tables of constructors and
+	destructors."
+
+	^ #( '__init_array_start' '__init_array_end' '__fini_array_start' '__fini_array_end' )
+]
+
+{ #category : 'linking' }
+L2PModuleCompiler >> layOutFunctionArray: aName listedIn: aListName from: anAddress [
+	"Give the two symbols of a table of constructors or destructors the addresses of its
+	ends, and remember what goes in it (buildMemory). Only for a program that declares
+	them. The list holds structs of a priority, a function and something a linker may drop;
+	lower priorities come first, and equal ones in the order of the module. Answer the next
+	free address."
+
+	| symbols list entries start end |
+	symbols := module globals select: [ :each |
+		           each isDeclaration and: [ each name = (aName , '_start') or: [ each name = (aName , '_end') ] ] ].
+	symbols ifEmpty: [ ^ anAddress ].
+	list := module globals detect: [ :each | each name = aListName ] ifNone: [ nil ].
+	entries := list
+		           ifNil: [ #(  ) ]
+		           ifNotNil: [
+			           (list initializer elements collect: [ :each | each value elements ]) asArray sort: [ :a :b |
+				           a first value value <= b first value value ] ].
+	start := anAddress + 3 // 4 * 4.
+	end := start + (entries size * 4).
+	functionArrays add: start -> (entries collect: [ :each | each second value ]).
+	symbols do: [ :each |
+		addresses at: each put: (each name = (aName , '_start')
+				 ifTrue: [ start ]
+				 ifFalse: [ end ]) ].
+	dataAlignment := dataAlignment max: 4.
+	dataLimit := dataLimit max: end.
+	^ end
 ]
 
 { #category : 'linking' }

@@ -75,6 +75,20 @@ L2PModuleCompilerTest >> testAFunctionWithManyValuesKeepsSomeInAnArray [
 ]
 
 { #category : 'tests' }
+L2PModuleCompilerTest >> testConstructorsAreInATable [
+
+	{ false. true } do: [ :placed |
+		| machineClass machine |
+		machineClass := L2PModuleCompiler new
+			                relativeData: placed;
+			                compile: (L2PBitcodeReader readFile: (L2PFixtures bitcodeNamed: 'threads')).
+		machine := placed
+			           ifTrue: [ machineClass newAt: 16r20000 ]
+			           ifFalse: [ machineClass new ].
+		self assert: (machine call: 'construct') equals: 123 ]
+]
+
+{ #category : 'tests' }
 L2PModuleCompilerTest >> testCodeOutsideTheScopeIsReportedByNameAndPlace [
 
 	self

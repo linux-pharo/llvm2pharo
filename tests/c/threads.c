@@ -47,3 +47,19 @@ CHOOSE(signed_max, __atomic_fetch_max, int)
 CHOOSE(signed_min, __atomic_fetch_min, int)
 CHOOSE(unsigned_max, __atomic_fetch_max, unsigned)
 CHOOSE(unsigned_min, __atomic_fetch_min, unsigned)
+
+/* Constructors, out of the order of their priorities. The test calls what is in the table. */
+typedef void (*function)(void);
+extern __attribute__((weak)) const function __init_array_start, __init_array_end;
+static unsigned order;
+__attribute__((constructor)) static void last(void) { order = order * 10 + 3; }
+__attribute__((constructor(200))) static void second(void) { order = order * 10 + 2; }
+__attribute__((constructor(101))) static void first(void) { order = order * 10 + 1; }
+unsigned construct(void)
+{
+	const function *each;
+
+	for (each = &__init_array_start; each != &__init_array_end; each++)
+		(*each)();
+	return order;
+}
