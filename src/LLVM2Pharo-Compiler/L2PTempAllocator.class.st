@@ -97,7 +97,9 @@ L2PTempAllocator >> computeIntervals [
 			instruction opcode == #phi
 				ifTrue: [
 					instruction blocks do: [ :predecessor |
-						self extend: instruction to: (positions at: predecessor terminator) ] ]
+						"A block that nothing reaches is not in the layout, but a phi can still name it."
+						(positions includesKey: predecessor terminator) ifTrue: [
+							self extend: instruction to: (positions at: predecessor terminator) ] ] ]
 				ifFalse: [ (self valuesReadBy: instruction) do: [ :each | self extend: each to: position ] ] ] ]
 ]
 
@@ -121,7 +123,8 @@ L2PTempAllocator >> computeLiveness [
 			instruction opcode == #phi
 				ifTrue: [
 					instruction operands with: instruction blocks do: [ :value :predecessor |
-						(self needsSlot: value) ifTrue: [ (edgeReads at: predecessor) add: value ] ] ]
+						((self needsSlot: value) and: [ edgeReads includesKey: predecessor ]) ifTrue: [
+							(edgeReads at: predecessor) add: value ] ] ]
 				ifFalse: [
 					(self valuesReadBy: instruction) do: [ :value |
 						((computes at: block) includes: value) ifFalse: [ (reads at: block) add: value ] ] ].
