@@ -859,11 +859,16 @@ L2PFunctionCompiler >> emitIntrinsic: anInstruction [
 	| name |
 	name := anInstruction callee name.
 	"Markers and hints: nothing to do."
-	(#( 'llvm.lifetime.' 'llvm.va_end' 'llvm.prefetch.' 'llvm.assume' 'llvm.experimental.noalias.scope.decl' 'llvm.dbg.' )
+	(#( 'llvm.lifetime.' 'llvm.va_end' 'llvm.prefetch.' 'llvm.assume' 'llvm.experimental.noalias.scope.decl' 'llvm.invariant.' 'llvm.dbg.' )
 		 anySatisfy: [ :prefix | name beginsWith: prefix ]) ifTrue: [ ^ self ].
 	"Intrinsics of the architecture the bitcode was compiled for: left to the host."
 	(name beginsWith: 'llvm.wasm.') ifTrue: [ ^ self emitHostCall: name for: anInstruction ].
 	(self emitFloatingIntrinsic: anInstruction named: name) ifTrue: [ ^ self ].
+	name = 'llvm.trap' ifTrue: [
+		^ builder
+			  pushReceiver;
+			  send: #unreachable;
+			  popTop ].
 	#( 'llvm.va_start' #emitVariableArgumentsStart: 'llvm.fshr.' #emitFunnelShiftRight: 'llvm.threadlocal.address.' #emitThreadLocalAddress: 'llvm.stacksave' #emitStackSave: 'llvm.stackrestore' #emitStackRestore: 'llvm.va_copy' #emitVariableArgumentsCopy: 'llvm.returnaddress' #emitReturnAddress: 'llvm.ptrmask.' #emitPointerMask: 'llvm.ucmp.' #emitUnsignedThreeWayComparison: 'llvm.scmp.' #emitSignedThreeWayComparison: 'llvm.bitreverse.' #emitBitReverse: 'llvm.ctpop.' #emitPopulationCount: 'llvm.ctlz.' #emitCountLeadingZeros: 'llvm.cttz.' #emitCountTrailingZeros: 'llvm.uadd.sat.' #emitSaturatingAddition: 'llvm.sadd.with.overflow.' #emitSignedAdditionWithOverflow: 'llvm.smul.with.overflow.' #emitSignedMultiplicationWithOverflow: 'llvm.memmove.' #emitMemoryMove: 'llvm.smin.' #emitSignedMinimum: 'llvm.smax.' #emitSignedMaximum: 'llvm.umin.' #emitUnsignedMinimum: 'llvm.umax.' #emitUnsignedMaximum: 'llvm.abs.' #emitAbsolute: 'llvm.usub.sat.' #emitSaturatingSubtraction: 'llvm.ssub.with.overflow.' #emitSignedSubtractionWithOverflow: 'llvm.uadd.with.overflow.' #emitUnsignedAdditionWithOverflow: 'llvm.umul.with.overflow.' #emitUnsignedMultiplicationWithOverflow: 'llvm.memcpy.' #emitMemoryCopy: 'llvm.memset.' #emitMemoryFill: 'llvm.bswap.' #emitByteSwap: 'llvm.fshl.' #emitFunnelShiftLeft: )
 		pairsDo: [ :prefix :selector |
 			(name beginsWith: prefix) ifTrue: [
