@@ -573,3 +573,29 @@ unsigned thousand_values(unsigned seed, unsigned rounds)
 	THOUSAND(GATHER)
 	return r;
 }
+
+/*
+ * A variable that has no value yet when the first loop ends at once, as in
+ * musl's fnmatch() for a pattern that is a single star. In that loop clang
+ * keeps it in a register, and in memory afterwards, because its address is
+ * given away: so it stores a phi that is undefined on the way in.
+ */
+__attribute__((noinline)) static unsigned step_kept_elsewhere(unsigned value, unsigned *step)
+{
+	if (value & 1)
+		*step = (value & 3) + 1;
+	return value & 7;
+}
+
+unsigned step_without_value(unsigned value, unsigned rounds)
+{
+	unsigned step, r = 0;
+
+	for (rounds &= 7; rounds; rounds--) {
+		step = (value & 15) + 1;
+		value = value * 5 + step;
+		r += value >> 3;
+	}
+	r += step_kept_elsewhere(value, &step);
+	return value & 1 ? r + step : r;
+}

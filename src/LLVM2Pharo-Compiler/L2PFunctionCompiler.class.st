@@ -1823,14 +1823,16 @@ L2PFunctionCompiler >> phiCopiesFrom: aBlock to: aTarget [
 	"Assign the phis of the target for this edge. They change together: a phi may read another
 	phi of the same block and must see the value from before the edge. So a phi is assigned
 	only once no assignment still waiting reads it. What remains then reads in a circle: those
-	values are all pushed first, and stored after."
+	values are all pushed first, and stored after. An undefined value is assigned too, as 0: a
+	program may store it, or pass it on, where nobody looks at it, and a temporary that was
+	never assigned is nil, which no memory takes."
 
 	| copies free |
 	copies := OrderedCollection new.
 	aTarget phis do: [ :phi |
 		| value |
 		value := phi operands at: (phi blocks indexOf: aBlock).
-		(value isUndefined or: [ value == phi ]) ifFalse: [ copies add: phi -> value ] ].
+		value == phi ifFalse: [ copies add: phi -> value ] ].
 	[
 	free := copies
 		        detect: [ :each | copies noneSatisfy: [ :other | other ~~ each and: [ other value == each key ] ] ]
