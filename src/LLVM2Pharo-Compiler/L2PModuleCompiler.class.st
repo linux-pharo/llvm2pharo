@@ -158,11 +158,11 @@ L2PModuleCompiler >> compile: aModule [
 			relocations: dataRelocations asSortedCollection asArray ].
 	machineClass requiredSelectors: self requiredSelectors.
 	stubUnsupported ifFalse: [ self signalUnsupported ].
-	methods do: [ :each |
-		| selector |
-		selector := selectors at: each key.
-		each value selector: selector.
-		machineClass addSelectorSilently: selector withMethod: each value ].
+	machineClass installMethods: (methods collect: [ :each |
+			 | selector |
+			 selector := selectors at: each key.
+			 each value selector: selector.
+			 selector -> each value ]).
 	^ machineClass
 ]
 

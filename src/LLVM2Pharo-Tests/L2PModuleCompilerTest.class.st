@@ -8,6 +8,23 @@ Class {
 	#package : 'LLVM2Pharo-Tests'
 }
 
+{ #category : 'helpers' }
+L2PModuleCompilerTest >> methodAnswering: anInteger named: aSelector [
+
+	| builder method |
+	builder := OCIRBuilder new.
+	builder numArgs: 0.
+	"A send, so that the method is not one of those that only answer a constant."
+	builder
+		pushLiteral: anInteger - 1;
+		pushLiteral: 1;
+		send: #+;
+		returnTop.
+	method := builder ir compiledMethod.
+	method selector: aSelector.
+	^ method
+]
+
 { #category : 'tests' }
 L2PModuleCompilerTest >> testAFunctionStopsAtTheInstructionThatCannotBeTranslated [
 
@@ -72,6 +89,61 @@ L2PModuleCompilerTest >> testAFunctionWithManyValuesKeepsSomeInAnArray [
 	machineClass := L2PReferenceTest machineClassOf: 'control'.
 	self assert: ((machineClass >> (machineClass selectorOf: 'two_strings_of_beads')) symbolicBytecodes anySatisfy: [ :each |
 			 each description beginsWith: 'push: (Array new:' ])
+]
+
+{ #category : 'tests' }
+L2PModuleCompilerTest >> testAProgramKeepsItsFunctionsWhenAnotherHasTheSameNames [
+	"The methods of a program are installed without telling the VM to forget where sends of
+	their selectors led. What it remembers about one program must not answer for another."
+
+	| classes call machines |
+	call := L2PMachine newAnonymousSubclass.
+	call class
+		compile: 'sendTo: aMachine
+	^ aMachine fn_answer'.
+	classes := #( 1 2 3 4 5 6 7 8 ) collect: [ :number |
+		           | class |
+		           class := L2PMachine newAnonymousSubclass.
+		           class installMethods: { (#fn_answer -> (self methodAnswering: number named: #fn_answer)) }.
+		           "Warm: the send in sendTo: is machine code and linked to this class, then to
+		           several, then to none in particular."
+		           100 timesRepeat: [ self assert: (call sendTo: class basicNew) equals: number ].
+		           class ].
+	machines := classes collect: [ :each | each basicNew ].
+	Smalltalk garbageCollect.
+	machines doWithIndex: [ :each :number | self assert: (call sendTo: each) equals: number ]
+]
+
+{ #category : 'tests' }
+L2PModuleCompilerTest >> testAProgramsMethodReplacesTheOneItInherits [
+	"Programs come and go, and a new one gets the index of one that was collected: a send
+	linked for the old class then looks as if it was linked for the new one."
+
+	| host call class index programs reused |
+	host := L2PMachine newAnonymousSubclass.
+	host installMethods: { (#fn_answer -> (self methodAnswering: 1 named: #fn_answer)) }.
+	reused := 0.
+	4 timesRepeat: [
+		call := L2PMachine newAnonymousSubclass.
+		call class compile: 'sendTo: aMachine
+	^ aMachine fn_answer'.
+		class := host newAnonymousSubclass.
+		100 timesRepeat: [ self assert: (call sendTo: class basicNew) equals: 1 ].
+		index := class basicIdentityHash.
+		class := nil.
+		2 timesRepeat: [ Smalltalk garbageCollect ].
+		programs := (1 to: 8) collect: [ :number |
+			            | each |
+			            each := host newAnonymousSubclass.
+			            each installMethods: { (#fn_answer -> (self methodAnswering: number * 10 named: #fn_answer)) }.
+			            each basicNew ].
+		programs withIndexDo: [ :each :number |
+			each class basicIdentityHash = index ifTrue: [
+				reused := reused + 1.
+				self assert: (call sendTo: each) equals: number * 10 ] ].
+		programs := nil.
+		Smalltalk garbageCollect ].
+	self assert: reused > 0
 ]
 
 { #category : 'tests' }
@@ -211,6 +283,34 @@ L2PModuleCompilerTest >> testTemporariesAreNumberedByUse [
 					uses at: (allocator slotOf: value) put: (uses at: (allocator slotOf: value)) + 1 ] ] ].
 		self assert: uses size > 3.
 		self assert: (uses isSortedBy: [ :a :b | a >= b ]) ]
+]
+
+{ #category : 'tests' }
+L2PModuleCompilerTest >> testAProgramOfAnySizeLooksUpWhatItDoesNotHave [
+
+	0 to: 40 do: [ :size |
+		| class |
+		class := L2PMachine newAnonymousSubclass.
+		class installMethods: ((1 to: size) collect: [ :number |
+				 | selector |
+				 selector := ('fn_answer' , number printString) asSymbol.
+				 selector -> (self methodAnswering: number named: selector) ]).
+		self assert: class selectors size equals: size.
+		self deny: (class includesSelector: #fn_missing).
+		self assert: (class canUnderstand: #memory) equals: (L2PMachine canUnderstand: #memory).
+		1 to: size do: [ :number |
+			self assert: (class basicNew perform: ('fn_answer' , number printString) asSymbol) equals: number ] ]
+]
+
+{ #category : 'tests' }
+L2PModuleCompilerTest >> testMethodsAreInstalledTogetherOnlyInANewClass [
+
+	| class methods |
+	methods := { (#fn_answer -> (self methodAnswering: 1 named: #fn_answer)) }.
+	class := L2PMachine newAnonymousSubclass.
+	class installMethods: methods.
+	self assert: class selectors asArray equals: #( #fn_answer ).
+	self should: [ class installMethods: methods ] raise: Error
 ]
 
 { #category : 'tests' }

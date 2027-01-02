@@ -143,6 +143,31 @@ L2PMachine class >> initialize [
 	Zeros := ByteArray new: 4096
 ]
 
+{ #category : 'instance creation' }
+L2PMachine class >> installMethods: aCollection [
+	"Make the methods of aCollection, associations from selector to method, the methods of
+	this class, which was made a moment ago: it has no methods, no instances and no
+	subclasses.
+
+	They are installed together, and the VM is told only of the selectors that a class above
+	has a method for. What the VM remembers of a selector is where sends of it led, by the
+	index of the receiver's class. This class never had a receiver, so there is nothing of
+	it to forget, but its index may have belonged to a class that was collected, and the VM
+	does not unlink the sends of that class that led to a method it inherited. If that
+	method is above this class too, telling the VM is what keeps such a send from skipping
+	the new method."
+
+	| dictionary |
+	(methodDict isEmpty and: [ self subclasses isEmpty ]) ifFalse: [
+		^ self error: 'methods can only be installed together in a class that was just made' ].
+	"One made for fewer than three has no free slot when they are in, and a selector that is
+	not there is found missing by getting to a free slot."
+	dictionary := MethodDictionary new: (aCollection size max: 3).
+	aCollection do: [ :each | dictionary at: each key putWithoutFlushingCache: each value ].
+	self methodDict: dictionary.
+	aCollection do: [ :each | (superclass canUnderstand: each key) ifTrue: [ each key flushCache ] ]
+]
+
 { #category : 'accessing' }
 L2PMachine class >> memorySize [
 	"The size of the linear memory in bytes."
