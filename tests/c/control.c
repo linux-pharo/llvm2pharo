@@ -140,6 +140,26 @@ long long variadic(int a, long long b, int c)
 	return total(3, a, b, c) + total(1, c) * 3 + total(0) + total(2, c, b);
 }
 
+/* the same through a pointer, which is how a library calls back a printf */
+__attribute__((noinline))
+static long long first_of(int count, ...)
+{
+	__builtin_va_list arguments;
+	long long value;
+
+	__builtin_va_start(arguments, count);
+	value = __builtin_va_arg(arguments, int);
+	__builtin_va_end(arguments);
+	return value - count;
+}
+
+static long long (*const sums[])(int, ...) = { total, first_of };
+
+long long variadic_pointer(int a, long long b, int c)
+{
+	return sums[c & 1](3, a, b, c) + sums[a & 1](1, c) * 3;
+}
+
 /* byte swaps, rotations, overflow checks, a flag kept in memory, a value
  * hidden from the optimizer the way the kernel's OPTIMIZER_HIDE_VAR does */
 static _Bool seen_large;

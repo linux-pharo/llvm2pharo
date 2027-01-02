@@ -313,6 +313,12 @@ L2PReferenceTest >> testVariableArguments [
 ]
 
 { #category : 'tests' }
+L2PReferenceTest >> testVariableArgumentsThroughPointer [
+
+	self assertSameAsReference: 'variadic_pointer' in: 'control'
+]
+
+{ #category : 'tests' }
 L2PReferenceTest >> testVariableLengthArrays [
 	"Arrays whose length is known only when the function runs, two of them in a scope that
 	gives its space back on every round of a loop (llvm.stacksave, llvm.stackrestore)."

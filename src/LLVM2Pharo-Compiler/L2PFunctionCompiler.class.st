@@ -471,14 +471,7 @@ L2PFunctionCompiler >> emitCall: anInstruction [
 			self push: callee.
 			builder send: #at:.
 			anInstruction operands do: [ :each | self push: each ].
-			anInstruction operands size <= 4
-				ifTrue: [
-					builder send: (#( #perform: #perform:with: #perform:with:with: #perform:with:with:with: #perform:with:with:with:with: )
-							 at: anInstruction operands size + 1) ]
-				ifFalse: [
-					builder
-						pushConsArray: anInstruction operands size;
-						send: #perform:withArguments: ] ].
+			self performWithArguments: anInstruction operands size ].
 	anInstruction hasResult
 		ifTrue: [ self storeResultOf: anInstruction ]
 		ifFalse: [ builder popTop ]
@@ -1519,7 +1512,6 @@ L2PFunctionCompiler >> emitVariadicCall: anInstruction [
 	clang emits for the wasm32 triple walks through."
 
 	| fixed extra offsets size |
-	anInstruction callee isFunction ifFalse: [ ^ self unsupported: 'an indirect call of a variadic function' ].
 	fixed := anInstruction operands first: anInstruction fixedArgumentCount.
 	extra := anInstruction operands allButFirst: anInstruction fixedArgumentCount.
 	(extra allSatisfy: [ :each | (self selectorToRead: each type) notNil ]) ifFalse: [
@@ -1550,10 +1542,15 @@ L2PFunctionCompiler >> emitVariadicCall: anInstruction [
 			send: ((self selectorToRead: each type) , 'put:') asSymbol;
 			popTop ].
 	builder pushReceiver.
+	anInstruction callee isFunction ifFalse: [
+		builder pushInstVar: 3.
+		self push: anInstruction callee.
+		builder send: #at: ].
 	fixed do: [ :each | self push: each ].
-	builder
-		pushInstVar: 2;
-		send: (linker selectorOf: anInstruction callee).
+	builder pushInstVar: 2.
+	anInstruction callee isFunction
+		ifTrue: [ builder send: (linker selectorOf: anInstruction callee) ]
+		ifFalse: [ self performWithArguments: fixed size + 1 ].
 	anInstruction hasResult
 		ifTrue: [ self storeResultOf: anInstruction ]
 		ifFalse: [ builder popTop ].
@@ -1843,6 +1840,20 @@ L2PFunctionCompiler >> phiCopiesFrom: aBlock to: aTarget [
 		copies remove: free ].
 	copies do: [ :each | self push: each value ].
 	copies reverseDo: [ :each | self storeResultOf: each key ]
+]
+
+{ #category : 'emitting - helpers' }
+L2PFunctionCompiler >> performWithArguments: aCount [
+	"Send the selector on the stack, which is under aCount arguments, to the receiver under it."
+
+	aCount <= 4
+		ifTrue: [
+			builder send: (#( #perform: #perform:with: #perform:with:with: #perform:with:with:with: #perform:with:with:with:with: )
+					 at: aCount + 1) ]
+		ifFalse: [
+			builder
+				pushConsArray: aCount;
+				send: #perform:withArguments: ]
 ]
 
 { #category : 'emitting - helpers' }
