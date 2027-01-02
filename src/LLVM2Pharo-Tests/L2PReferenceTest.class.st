@@ -307,6 +307,12 @@ L2PReferenceTest >> testSwitchAndSignedArithmetic [
 ]
 
 { #category : 'tests' }
+L2PReferenceTest >> testSwitchOfManyCases [
+
+	self assertSameAsReference: 'searched' in: 'control'
+]
+
+{ #category : 'tests' }
 L2PReferenceTest >> testVariableArguments [
 
 	self assertSameAsReference: 'variadic' in: 'control'

@@ -182,9 +182,13 @@ L2PFunctionCompiler >> countBackJumps [
 	"OCIRBuilder wants a backward jump target announced once for every jump that will come back to it."
 
 	layout do: [ :block |
-		block successors do: [ :successor |
-			(order at: successor) <= (order at: block) ifTrue: [
-				backJumpCounts at: successor put: (backJumpCounts at: successor ifAbsent: [ 0 ]) + 1 ] ] ]
+		| count |
+		count := [ :successor |
+		         (order at: successor) <= (order at: block) ifTrue: [
+			         backJumpCounts at: successor put: (backJumpCounts at: successor ifAbsent: [ 0 ]) + 1 ] ].
+		block terminator opcode == #switch
+			ifTrue: [ self switch: block terminator emitting: false jump: count ]
+			ifFalse: [ block successors do: count ] ]
 ]
 
 { #category : 'emitting' }
@@ -1367,22 +1371,13 @@ L2PFunctionCompiler >> emitSub: anInstruction [
 
 { #category : 'emitting - control' }
 L2PFunctionCompiler >> emitSwitch: anInstruction [
-	"A chain of comparisons: Sista V1 has no jump through a table."
+	"Sista V1 has no jump through a table, so a few cases are a chain of comparisons and more
+	are a search by halves."
 
-	| value |
-	value := anInstruction operands first.
-	(self isPlainInteger: value type) ifFalse: [ ^ self unsupported: 'switch on ' , value type printString ].
-	2 to: anInstruction operands size do: [ :index |
-		| next |
-		next := self newLabel.
-		self push: value.
-		self push: (anInstruction operands at: index).
-		builder
-			send: #=;
-			jumpAheadTo: next if: false.
-		self jumpFrom: anInstruction block to: (anInstruction blocks at: index).
-		builder jumpAheadTarget: next ].
-	self jumpFrom: anInstruction block to: anInstruction blocks first
+	| type |
+	type := anInstruction operands first type.
+	(self isPlainInteger: type) ifFalse: [ ^ self unsupported: 'switch on ' , type printString ].
+	self switch: anInstruction emitting: true jump: [ :target | self jumpFrom: anInstruction block to: target ]
 ]
 
 { #category : 'emitting - arithmetic' }
@@ -2205,6 +2200,74 @@ L2PFunctionCompiler >> storesToClear: aSize [
 			stores add: offset -> selector.
 			offset := offset + width ] ].
 	^ stores
+]
+
+{ #category : 'emitting - control' }
+L2PFunctionCompiler >> switch: anInstruction emitting: aBoolean jump: aBlock [
+	"Go through the code of a switch: aBlock is called with the target of every jump it has,
+	in order. Comparisons are emitted only when aBoolean says so: countBackJumps needs the
+	same jumps before anything is emitted."
+
+	| cases ranges |
+	cases := (2 to: anInstruction operands size) collect: [ :index |
+		         | constant value |
+		         constant := anInstruction operands at: index.
+		         value := (self isWide: constant type)
+			                  ifTrue: [ constant signedValue ]
+			                  ifFalse: [ constant value ].
+		         { value. value. (anInstruction blocks at: index) } ].
+	cases size <= 4 ifTrue: [
+		^ self switch: anInstruction over: cases emitting: aBoolean jump: aBlock ].
+	"Neighbours that go to the same place are one range."
+	ranges := OrderedCollection new.
+	(cases asArray sorted: [ :a :b | a first <= b first ]) do: [ :each |
+		(ranges isNotEmpty and: [ ranges last second + 1 = each first and: [ ranges last third == each third ] ])
+			ifTrue: [ ranges last at: 2 put: each first ]
+			ifFalse: [ ranges add: each ] ].
+	self switch: anInstruction over: ranges emitting: aBoolean jump: aBlock
+]
+
+{ #category : 'emitting - control' }
+L2PFunctionCompiler >> switch: anInstruction over: ranges emitting: aBoolean jump: aBlock [
+	"Each of the ranges is the first value, the last value and where they go. See
+	switch:emitting:jump:."
+
+	| value half upper |
+	value := anInstruction operands first.
+	ranges size <= 4 ifTrue: [
+		ranges do: [ :range |
+			| next |
+			next := self newLabel.
+			aBoolean ifTrue: [
+				self push: value.
+				builder
+					pushLiteral: range first;
+					send: (range first = range second
+							 ifTrue: [ #= ]
+							 ifFalse: [ #>= ]);
+					jumpAheadTo: next if: false.
+				range first = range second ifFalse: [
+					self push: value.
+					builder
+						pushLiteral: range second;
+						send: #<=;
+						jumpAheadTo: next if: false ] ].
+			aBlock value: range third.
+			aBoolean ifTrue: [
+				builder jumpAheadTarget: next.
+				range first = range second ifFalse: [ builder jumpAheadTarget: next ] ] ].
+		^ aBlock value: anInstruction blocks first ].
+	half := ranges size // 2.
+	upper := self newLabel.
+	aBoolean ifTrue: [
+		self push: value.
+		builder
+			pushLiteral: (ranges at: half + 1) first;
+			send: #<;
+			jumpAheadTo: upper if: false ].
+	self switch: anInstruction over: (ranges first: half) emitting: aBoolean jump: aBlock.
+	aBoolean ifTrue: [ builder jumpAheadTarget: upper ].
+	self switch: anInstruction over: (ranges allButFirst: half) emitting: aBoolean jump: aBlock
 ]
 
 { #category : 'compiling' }

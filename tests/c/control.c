@@ -140,7 +140,69 @@ long long variadic(int a, long long b, int c)
 	return total(3, a, b, c) + total(1, c) * 3 + total(0) + total(2, c, b);
 }
 
-/* the same through a pointer, which is how a library calls back a printf */
+/* a switch with enough cases to be searched: ranges, gaps, negative values, two
+ * ways to one place, a way back to a loop, values of 64 bits */
+__attribute__((noinline))
+static int kind(int token)
+{
+	switch (token) {
+	case -2147483647 - 1: return 1;
+	case -7: case -6: case -5: return 2;
+	case 0: return 3;
+	case 1: return 4;
+	case 3: case 4: case 9: return 5;
+	case 10: case 11: case 12: case 13: case 14: return token * 3;
+	case 20: return 6;
+	case 40: case 41: return 7;
+	case 42: return 8;
+	case 100: return 9;
+	case 2147483647: return 10;
+	default: return token & 1;
+	}
+}
+
+__attribute__((noinline))
+static int wide_kind(long long token)
+{
+	switch (token) {
+	case -9223372036854775807LL - 1: return 1;
+	case -4294967296LL: return 2;
+	case -1: return 3;
+	case 7: return 4;
+	case 4294967296LL: return 5;
+	case 1152921504606846976LL: return 6;
+	case 9223372036854775807LL: return 7;
+	default: return 0;
+	}
+}
+
+int searched(int a, long long b, int n)
+{
+	static const long long edges[] = { -9223372036854775807LL - 1, -4294967296LL, -1, 7, 4294967296LL,
+					   1152921504606846976LL, 9223372036854775807LL, 8 };
+	int i;
+	unsigned sum = kind(a) + wide_kind(b) + kind(-2147483647 - 1) + kind(2147483647);
+
+	for (i = -10; i < 110; i++)
+		sum = sum * 3 + kind(i + (n & 3));
+	for (i = 0; i < 8; i++)
+		sum = sum * 5 + wide_kind(edges[i] + (n & 4 ? 0 : 1));
+	for (i = 0; i < (n & 63); i++) {
+		switch ((a >> (i & 15)) & 15) {
+		case 0: continue;
+		case 2: sum += 3; continue;
+		case 5: sum ^= i; break;
+		case 6: sum -= a; continue;
+		case 9: sum += i; break;
+		case 11: return sum;
+		case 13: sum = -sum; continue;
+		}
+		sum = sum * 7 + 1;
+	}
+	return sum;
+}
+
+/* variable arguments through a pointer, which is how a library calls back a printf */
 __attribute__((noinline))
 static long long first_of(int count, ...)
 {
