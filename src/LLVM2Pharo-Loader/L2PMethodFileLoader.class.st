@@ -93,9 +93,8 @@ L2PMethodFileLoader >> buildClass [
 		selectorsByName: selectorsByName;
 		signaturesByName: signaturesByName.
 	(machineClass respondsTo: #requiredSelectors:) ifTrue: [ machineClass requiredSelectors: requiredSelectors ].
-	methods keysAndValuesDo: [ :selector :method |
-		machineClass addSelectorSilently: selector withMethod: method.
-		method methodClass: machineClass ].
+	methods do: [ :each | each methodClass: machineClass ].
+	machineClass installMethods: methods associations.
 	self checkRequiredSelectorsOf: machineClass.
 	^ machineClass
 ]
