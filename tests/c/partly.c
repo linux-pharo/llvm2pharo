@@ -83,3 +83,10 @@ void crowd(void)
 	HH(STORE, 6) HH(STORE, 7) HH(STORE, 8) HH(STORE, 9) HH(STORE, a)
 	HH(STORE, b) HH(STORE, c) HH(STORE, d)
 }
+
+/* More arguments than can be passed: the same. */
+#define TEN(p) int p##0, int p##1, int p##2, int p##3, int p##4, int p##5, int p##6, int p##7, int p##8, int p##9
+int forty(TEN(a), TEN(b), TEN(c), TEN(d))
+{
+	return a0 + b1 * c2 - d9;
+}

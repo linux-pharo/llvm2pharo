@@ -26,3 +26,4 @@ wide_shift_or_zero  i64 i32  -> i64
 many_constants      i32 i32  -> i32
 narrow_places  i32 i32  -> i32
 step_without_value  i32 i32  -> i32
+eighteen_arguments  i32 i64 i32  -> i64

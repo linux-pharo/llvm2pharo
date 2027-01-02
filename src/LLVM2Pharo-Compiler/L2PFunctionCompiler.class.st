@@ -151,6 +151,7 @@ L2PFunctionCompiler >> compileOnce: aFunction for: aModuleCompiler [
 			pushInstVar: 2;
 			storeTemp: self savedStackPointerTemp;
 			popTop ].
+	self fetchArgumentsInMemory.
 	layout do: [ :each | self emitBlock: each ].
 	brokenStop ifTrue: [ ^ nil ].
 	^ [ self methodWithFewLiterals: builder ir ]
@@ -216,14 +217,23 @@ L2PFunctionCompiler >> declareTemps [
 	Each vector holds no more than one bytecode can make, so a function with many values has
 	several. Answer whether the function fits in one method."
 
-	| allocator direct vectors slots |
-	function parameters do: [ :each | self declareTempFor: each ].
-	function isVariadic ifTrue: [ builder addTemp: self variableArgumentsTemp ].
+	| allocator direct vectors slots parameters inMemory |
+	parameters := function parameters.
+	inMemory := parameters size > 15
+		            ifTrue: [ parameters allButFirst: 14 ]
+		            ifFalse: [ #(  ) ].
+	(parameters first: parameters size - inMemory size) do: [ :each | self declareTempFor: each ].
+	(function isVariadic or: [ inMemory isNotEmpty ]) ifTrue: [ builder addTemp: self variableArgumentsTemp ].
+	((inMemory size > 16 or: [ function isVariadic and: [ parameters size > 14 ] ]) or: [
+		 inMemory anySatisfy: [ :each | (self selectorToRead: each type) isNil ] ]) ifTrue: [
+		self unsupported: 'a function with ' , parameters size printString , ' arguments'.
+		^ false ].
+	inMemory do: [ :each | self declareTempFor: each ].
 	usesStack := function instructions anySatisfy: [ :each | each opcode == #alloca ].
 	usesStack ifTrue: [ builder addTemp: self savedStackPointerTemp ].
 	allocator := L2PTempAllocator new.
 	allocator allocate: function layout: layout plan: plan.
-	direct := self maxDirectTemps - (linker argumentCountOf: function) - (usesStack ifTrue: [ 1 ] ifFalse: [ 0 ]).
+	direct := self maxDirectTemps - (linker argumentCountOf: function) - inMemory size - (usesStack ifTrue: [ 1 ] ifFalse: [ 0 ]).
 	slots := allocator slotCount.
 	vectors := 0.
 	"Every vector takes one of the method's own temporaries."
@@ -465,6 +475,12 @@ L2PFunctionCompiler >> emitCall: anInstruction [
 	(callee isFunction and: [ callee isIntrinsic ]) ifTrue: [ ^ self emitIntrinsic: anInstruction ].
 	callee isInlineAssembly ifTrue: [ ^ self emitInlineAssemblyCall: anInstruction ].
 	anInstruction fixedArgumentCount ifNotNil: [ ^ self emitVariadicCall: anInstruction ].
+	"A method takes 15 arguments at most. See L2PModuleCompiler>>argumentCountOf:."
+	anInstruction operands size > 15 ifTrue: [
+		^ self
+			  emitCall: anInstruction
+			  direct: (anInstruction operands first: 14)
+			  inMemory: (anInstruction operands allButFirst: 14) ].
 	builder pushReceiver.
 	callee isFunction
 		ifTrue: [
@@ -479,6 +495,55 @@ L2PFunctionCompiler >> emitCall: anInstruction [
 	anInstruction hasResult
 		ifTrue: [ self storeResultOf: anInstruction ]
 		ifFalse: [ builder popTop ]
+]
+
+{ #category : 'emitting - control' }
+L2PFunctionCompiler >> emitCall: anInstruction direct: fixed inMemory: extra [
+	"Write the values in extra to the C stack (offsetsInMemoryOf:) and pass their address as
+	one more argument after the fixed ones."
+
+	| offsets size |
+	(extra allSatisfy: [ :each | (self selectorToRead: each type) notNil ]) ifFalse: [
+		^ self unsupported: 'an argument in memory that is not an integer or a pointer' ].
+	offsets := self offsetsInMemoryOf: (extra collect: [ :each | each type ]).
+	size := offsets last + 15 // 16 * 16.
+	size > 0 ifTrue: [
+		builder
+			pushInstVar: 2;
+			pushLiteral: size;
+			send: #-;
+			storeInstVar: 2;
+			popTop ].
+	extra withIndexDo: [ :each :index |
+		builder
+			pushInstVar: 1;
+			pushInstVar: 2;
+			pushLiteral: (offsets at: index);
+			send: #+.
+		self push: each.
+		builder
+			send: ((self selectorToRead: each type) , 'put:') asSymbol;
+			popTop ].
+	builder pushReceiver.
+	anInstruction callee isFunction ifFalse: [
+		builder pushInstVar: 3.
+		self push: anInstruction callee.
+		builder send: #at: ].
+	fixed do: [ :each | self push: each ].
+	builder pushInstVar: 2.
+	anInstruction callee isFunction
+		ifTrue: [ builder send: (linker selectorOf: anInstruction callee) ]
+		ifFalse: [ self performWithArguments: fixed size + 1 ].
+	anInstruction hasResult
+		ifTrue: [ self storeResultOf: anInstruction ]
+		ifFalse: [ builder popTop ].
+	size > 0 ifTrue: [
+		builder
+			pushInstVar: 2;
+			pushLiteral: size;
+			send: #+;
+			storeInstVar: 2;
+			popTop ]
 ]
 
 { #category : 'emitting - memory' }
@@ -1511,56 +1576,13 @@ L2PFunctionCompiler >> emitVariadicCall: anInstruction [
 	their address is passed as one more argument. This is the layout that the va_arg code
 	clang emits for the wasm32 triple walks through."
 
-	| fixed extra offsets size |
-	fixed := anInstruction operands first: anInstruction fixedArgumentCount.
-	extra := anInstruction operands allButFirst: anInstruction fixedArgumentCount.
-	(extra allSatisfy: [ :each | (self selectorToRead: each type) notNil ]) ifFalse: [
-		^ self unsupported: 'a variable argument that is not an integer or a pointer' ].
-	size := 0.
-	offsets := extra collect: [ :each |
-		           | alignment offset |
-		           alignment := each type alignment max: 4.
-		           offset := size + alignment - 1 // alignment * alignment.
-		           size := offset + (each type byteSize + 3 // 4 * 4).
-		           offset ].
-	size := size + 15 // 16 * 16.
-	size > 0 ifTrue: [
-		builder
-			pushInstVar: 2;
-			pushLiteral: size;
-			send: #-;
-			storeInstVar: 2;
-			popTop ].
-	extra with: offsets do: [ :each :offset |
-		builder
-			pushInstVar: 1;
-			pushInstVar: 2;
-			pushLiteral: offset;
-			send: #+.
-		self push: each.
-		builder
-			send: ((self selectorToRead: each type) , 'put:') asSymbol;
-			popTop ].
-	builder pushReceiver.
-	anInstruction callee isFunction ifFalse: [
-		builder pushInstVar: 3.
-		self push: anInstruction callee.
-		builder send: #at: ].
-	fixed do: [ :each | self push: each ].
-	builder pushInstVar: 2.
-	anInstruction callee isFunction
-		ifTrue: [ builder send: (linker selectorOf: anInstruction callee) ]
-		ifFalse: [ self performWithArguments: fixed size + 1 ].
-	anInstruction hasResult
-		ifTrue: [ self storeResultOf: anInstruction ]
-		ifFalse: [ builder popTop ].
-	size > 0 ifTrue: [
-		builder
-			pushInstVar: 2;
-			pushLiteral: size;
-			send: #+;
-			storeInstVar: 2;
-			popTop ]
+	| fixed |
+	fixed := anInstruction fixedArgumentCount.
+	fixed > 14 ifTrue: [ ^ self unsupported: 'a variadic function with more than 14 declared arguments' ].
+	self
+		emitCall: anInstruction
+		direct: (anInstruction operands first: fixed)
+		inMemory: (anInstruction operands allButFirst: fixed)
 ]
 
 { #category : 'emitting - arithmetic' }
@@ -1602,6 +1624,25 @@ L2PFunctionCompiler >> floating: anInstruction send: aSelector of: operands [
 		pushLiteral: operands first type bits;
 		send: aSelector.
 	self storeResultOf: anInstruction
+]
+
+{ #category : 'compiling' }
+L2PFunctionCompiler >> fetchArgumentsInMemory [
+	"The arguments from the 15th on, when there are more than 15 (emitCall:direct:inMemory:)."
+
+	| inMemory offsets |
+	function parameters size > 15 ifFalse: [ ^ self ].
+	inMemory := function parameters allButFirst: 14.
+	offsets := self offsetsInMemoryOf: (inMemory collect: [ :each | each type ]).
+	inMemory withIndexDo: [ :each :index |
+		builder
+			pushInstVar: 1;
+			pushTemp: self variableArgumentsTemp;
+			pushLiteral: (offsets at: index);
+			send: #+;
+			send: (self selectorToRead: each type);
+			storeTemp: (temps at: each);
+			popTop ]
 ]
 
 { #category : 'emitting - floating point' }
@@ -1810,6 +1851,24 @@ L2PFunctionCompiler >> normalizeWide: aType [
 		pushLiteral: (self halfOf: aType);
 		send: #-;
 		jumpAheadTarget: done
+]
+
+{ #category : 'emitting - helpers' }
+L2PFunctionCompiler >> offsetsInMemoryOf: types [
+	"Where the arguments of these types are that a caller writes to the C stack, and at the
+	end how much they take: each at its own alignment in slots of at least 4 bytes. This is
+	the layout that the va_arg code clang emits for the wasm32 triple walks through."
+
+	| size offsets |
+	size := 0.
+	offsets := types asOrderedCollection collect: [ :each |
+		           | alignment offset |
+		           alignment := each alignment max: 4.
+		           offset := size + alignment - 1 // alignment * alignment.
+		           size := offset + (each byteSize + 3 // 4 * 4).
+		           offset ].
+	offsets add: size.
+	^ offsets
 ]
 
 { #category : 'compiling' }

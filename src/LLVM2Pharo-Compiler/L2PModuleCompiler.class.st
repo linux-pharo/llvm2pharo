@@ -81,11 +81,12 @@ L2PModuleCompiler >> addressOf: aValue [
 { #category : 'linking' }
 L2PModuleCompiler >> argumentCountOf: aFunction [
 	"A variadic function takes one more argument than it declares: the address of the
-	undeclared ones, which the caller has written to the C stack."
+	undeclared ones, which the caller has written to the C stack. A method takes 15 arguments
+	at most; a function with more gets those from the 15th on in the same way."
 
 	^ aFunction parameters size + (aFunction isVariadic
 		   ifTrue: [ 1 ]
-		   ifFalse: [ 0 ])
+		   ifFalse: [ 0 ]) min: 15
 ]
 
 { #category : 'linking' }
@@ -458,6 +459,20 @@ L2PModuleCompiler >> memorySize: anInteger [
 ]
 
 { #category : 'compiling' }
+L2PModuleCompiler >> isWithinLimits: aMethod of: aFunction [
+	"Whether the method is one that can be loaded again from a method file. The loader refuses
+	the whole file for one method that is not (L2PMethodFileLoader>>checkMethod:...), so such
+	a function is better left out here, where it stops only the one who calls it."
+
+	(aMethod numTemps <= 63 and: [ aMethod numLiterals <= 32765 ]) ifTrue: [ ^ true ].
+	self
+		noteUnsupported: 'a method with ' , aMethod numTemps printString , ' temporaries and ' , aMethod numLiterals printString
+			, ' literals'
+		in: aFunction name.
+	^ false
+]
+
+{ #category : 'compiling' }
 L2PModuleCompiler >> methodFor: aFunction [
 	"The method of a function. When it uses something unsupported and stubs were asked for:
 	the method that stops where it gets to such an instruction, if every one of them has a
@@ -467,6 +482,7 @@ L2PModuleCompiler >> methodFor: aFunction [
 	currentNotes := OrderedCollection new.
 	currentStops := 0.
 	method := L2PFunctionCompiler new compile: aFunction for: self.
+	(method notNil and: [ self isWithinLimits: method of: aFunction ]) ifFalse: [ method := nil ].
 	(currentNotes isEmpty and: [ method notNil ]) ifTrue: [ ^ method ].
 	stubUnsupported ifFalse: [ ^ method ].
 	reasons at: aFunction put: currentNotes asSet asSortedCollection asArray.

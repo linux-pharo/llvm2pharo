@@ -681,3 +681,51 @@ unsigned step_without_value(unsigned value, unsigned rounds)
 	r += step_kept_elsewhere(value, &step);
 	return value & 1 ? r + step : r;
 }
+
+/* more arguments than a method takes, called directly and through a pointer */
+__attribute__((noinline))
+static long long eighteen(int a, long long b, int c, unsigned char d, short e, int f, int g, int h, int i, int j,
+			  int k, int l, int m, int n, int o, long long p, unsigned char q, const int *r)
+{
+	return a + b * 3 + c * 5 + d * 7 + e * 11 + f * 13 + g * 17 + h * 19 + i * 23 + j * 29 + k * 31LL + l * 37LL
+	     + m * 41LL + n * 43LL + o * 47LL + p * 53 + q * 59 + *r * 61LL;
+}
+
+__attribute__((noinline))
+static long long sixteen(int a, int b, int c, int d, int e, int f, int g, int h, int i, int j, int k, int l, int m,
+			 int n, int o, int p)
+{
+	return a ^ b ^ c ^ d ^ e ^ f ^ g ^ h ^ i ^ j ^ k ^ l ^ m ^ n ^ (o * 3LL) ^ (p * 5LL);
+}
+
+/* as many declared arguments as leave room for the address of the others */
+__attribute__((noinline))
+static long long fourteen_and(int a, int b, int c, int d, int e, int f, int g, int h, int i, int j, int k, int l,
+			      int m, int count, ...)
+{
+	__builtin_va_list arguments;
+	long long sum = a - b + c - d + e - f + g - h + i - j + k - l + m;
+
+	__builtin_va_start(arguments, count);
+	while (count-- > 0)
+		sum = sum * 3 + __builtin_va_arg(arguments, long long);
+	__builtin_va_end(arguments);
+	return sum;
+}
+
+long long eighteen_arguments(int a, long long b, int c)
+{
+	static long long (*volatile variadic_through)(int, int, int, int, int, int, int, int, int, int, int, int, int,
+						      int, ...) = fourteen_and;
+	static long long (*volatile through)(int, int, int, int, int, int, int, int, int, int, int, int, int, int, int,
+					     int) = sixteen;
+	int box = c ^ 77;
+
+	a >>= 4;
+	b >>= 8;
+	c >>= 4;
+	return eighteen(a, b, c, a, c, 1, 2, a, 3, c, 4, 5, a + 1, 6, c + 1, b + 7, a + 2, &box)
+	     + through(a, 2, 3, c, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, a + 1, c + 2)
+	     + fourteen_and(a, 1, 2, 3, c, 5, 6, 7, 8, 9, 10, 11, 12, 2, b, 4LL)
+	     + variadic_through(1, 2, 3, a, 5, 6, c, 8, 9, 10, 11, 12, 13, 3, b, 5LL, b + 1);
+}

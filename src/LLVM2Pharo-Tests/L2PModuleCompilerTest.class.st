@@ -73,8 +73,9 @@ L2PModuleCompilerTest >> testAFunctionThatCannotBeTranslatedAsAWholeIsLeftAsAStu
 	compiler := L2PModuleCompiler new.
 	compiler stubUnsupported: true.
 	machine := (compiler compile: (L2PBitcodeReader readFile: (L2PFixtures bitcodeNamed: 'partly'))) new.
-	self assert: (compiler stubbedFunctions collect: [ :each | each name ]) asArray equals: #( 'crowd' ).
+	self assert: (compiler stubbedFunctions collect: [ :each | each name ]) asArray equals: #( 'crowd' 'forty' ).
 	self assert: ((compiler reasonsFor: compiler stubbedFunctions first) first beginsWith: 'a function with more than').
+	self assert: (compiler reasonsFor: compiler stubbedFunctions second) equals: #( 'a function with 40 arguments' ).
 	self
 		should: [ machine call: 'crowd' withArguments: #(  ) ]
 		raise: Error

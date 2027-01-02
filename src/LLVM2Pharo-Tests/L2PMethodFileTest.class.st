@@ -221,6 +221,19 @@ L2PMethodFileTest >> testLoadedClassHoldsWhatTheOriginalHolds [
 ]
 
 { #category : 'tests' }
+L2PMethodFileTest >> testLoadsAProgramOfWhichSomeFunctionsCannotBeMethods [
+	"One function that no method can hold must not keep the others from being loaded."
+
+	| compiler loaded |
+	compiler := L2PModuleCompiler new stubUnsupported: true.
+	loaded := (L2PMethodFileLoader loadBytes: (L2PMethodFileWriter new bytesOf:
+				            (compiler compile: (L2PBitcodeReader readFile: (L2PFixtures bitcodeNamed: 'partly'))))) new.
+	self assert: compiler stubbedFunctions isNotEmpty.
+	self assert: (loaded call: 'twice_or_half' withArguments: #( 21 0 )) equals: 42.
+	self should: [ loaded call: 'crowd' withArguments: #(  ) ] raise: Error
+]
+
+{ #category : 'tests' }
 L2PMethodFileTest >> testLoadsWithoutWhatTheClassAboveLacksWhenAskedTo [
 
 	| content loader loaded |
