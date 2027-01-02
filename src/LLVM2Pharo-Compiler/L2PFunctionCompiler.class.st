@@ -1761,6 +1761,9 @@ L2PFunctionCompiler >> methodWithFewLiterals: anIR [
 	are too far for the usual one, which refuses the method."
 
 	| method |
+	anIR compilationContext: (anIR compilationContext copy
+			 bytecodeGeneratorClass: L2PBytecodeGenerator;
+			 yourself).
 	method := [ anIR compiledMethod ] on: Error do: [ nil ].
 	(method notNil and: [ method numLiterals <= self class maxLiteralsOfTheJIT ]) ifTrue: [ ^ method ].
 	anIR compilationContext: (anIR compilationContext copy
